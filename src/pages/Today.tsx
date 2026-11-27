@@ -91,47 +91,6 @@ export default function Today() {
         </div>
 
         {/* یادآوری‌های داخلی */}
-        {overdue.length > 0 && (
-          <Card
-            className="border-warn"
-            title={
-              <span className="flex items-center gap-2">
-                <AlertCircle size={18} className="text-warn" /> جامانده‌ها
-              </span>
-            }
-            action={<span className="text-xs text-muted">{fa(overdue.length)} تسک</span>}
-          >
-            <div className="-mt-1 max-h-48 divide-y divide-line overflow-y-auto">
-              {overdue.sort((a, b) => b.date.localeCompare(a.date)).map((t) => (
-                <TaskRow key={t.id} t={t} cats={cats} onOpen={setTask} showDate={relDay(t.date)} />
-              ))}
-            </div>
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              <Button
-                variant="soft"
-                className="h-10 text-sm"
-                onClick={async () => {
-                  for (const t of overdue) await moveTask(t, today)
-                  toast('همه به امروز منتقل شدند')
-                }}
-              >
-                همه به امروز
-              </Button>
-              <Button
-                variant="ghost"
-                className="h-10 text-sm text-muted"
-                onClick={async () => {
-                  const ids = overdue.map((t) => t.id!)
-                  await db.tasks.bulkUpdate(ids.map((id) => ({ key: id, changes: { status: 'dropped' as const } })))
-                  toast('رها شدند', { label: 'بازگردانی', run: () => db.tasks.bulkUpdate(ids.map((id) => ({ key: id, changes: { status: 'todo' as const } }))).then(() => undefined) })
-                }}
-              >
-                رها کن
-              </Button>
-            </div>
-          </Card>
-        )}
-
         {dueGoals.map((g) => {
           const reached = clamp01(goalProgress(g, ctx)) >= 1
           const close = async (status: Goal['status']) => {
@@ -225,39 +184,32 @@ export default function Today() {
           )}
         </Card>
 
-        {/* تسک‌ها */}
-        <Card
-          title="تسک‌های امروز"
-          action={
-            <button className="press grid size-9 place-items-center rounded-full bg-surface-2" onClick={() => setTask(newTask({ date: today }))} aria-label="تسک جدید">
-              <Plus size={18} />
-            </button>
-          }
-        >
+        {/* برنامهٔ امروز: خلاصه؛ کار اصلی در تب «برنامه» */}
+        <Card title="برنامهٔ امروز" action={<MoreLink to="/calendar" />}>
           {sorted.length === 0 ? (
-            <EmptyLine text="برای امروز تسکی نداری." to="/calendar" action="باز کردن تقویم" />
+            <EmptyLine text="برای امروز کاری ننوشته‌ای." to="/calendar" action="نوشتن برنامه" />
           ) : (
-            <div className="-mt-1 divide-y divide-line">
-              {sorted.map((t) => (
-                <TaskRow key={t.id} t={t} cats={cats} onOpen={setTask} onStar={toggleStar} />
-              ))}
-            </div>
+            <>
+              <div className="-mt-1 divide-y divide-line">
+                {sorted.filter((t) => t.status === 'todo').slice(0, 4).map((t) => (
+                  <TaskRow key={t.id} t={t} cats={cats} onOpen={setTask} />
+                ))}
+              </div>
+              <button className="press mt-2 flex w-full items-center justify-between rounded-xl bg-surface-2 px-3 py-2.5 text-sm" onClick={() => nav('/calendar')}>
+                <span className="text-muted">
+                  {sorted.filter((t) => t.status === 'todo').length > 4 ? `${fa(sorted.filter((t) => t.status === 'todo').length - 4)} کار دیگر · ` : ''}
+                  {fa(doneCount)} انجام‌شده
+                  {plan?.mustNots.length ? ` · نبایدها ${fa(plan.mustNots.filter((n) => n.done).length)}/${fa(plan.mustNots.length)}` : ''}
+                </span>
+                <span className="font-semibold text-accent">باز کردن برنامه</span>
+              </button>
+            </>
           )}
         </Card>
 
         <TodayLearn />
 
-        {/* نبایدها (بایدها همان تسک‌های ستاره‌دار بالا هستند) */}
-        <Card title="نبایدهای امروز" action={<MoreLink to="/planner" />}>
-          {(plan?.musts.length || 0) > 0 && (
-            <>
-              <p className="mb-1 flex items-center gap-1.5 text-sm font-semibold"><Target size={15} className="text-good" /> بایدهای قبلی</p>
-              <PlanList date={today} field="musts" plan={plan} />
-              <div className="h-3" />
-            </>
-          )}
-          <PlanList date={today} field="mustNots" plan={plan} placeholder="کاری که امروز نباید بکنم" />
-        </Card>
+
 
         {/* مالی */}
         <Card title="مالی" action={<MoreLink to="/money" />}>

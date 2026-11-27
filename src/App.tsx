@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { HashRouter, NavLink, Route, Routes, useLocation } from 'react-router-dom'
+import { HashRouter, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { CalendarDays, CheckCircle2, Home, LayoutGrid, Wallet } from 'lucide-react'
 import { Toaster } from './ui/Toast'
 import { runAutomation } from './lib/automation'
@@ -7,7 +7,7 @@ import { useTheme } from './lib/theme'
 import { FocusProvider } from './pages/Focus'
 
 const Today = lazy(() => import('./pages/Today'))
-const CalendarPage = lazy(() => import('./pages/Calendar'))
+const Plan = lazy(() => import('./pages/Plan'))
 const Habits = lazy(() => import('./pages/Habits'))
 const Money = lazy(() => import('./pages/Money'))
 const More = lazy(() => import('./pages/More'))
@@ -16,17 +16,22 @@ const Goals = lazy(() => import('./pages/Goals'))
 const Reviews = lazy(() => import('./pages/Reviews'))
 const Notes = lazy(() => import('./pages/Notes'))
 const NoteEditor = lazy(() => import('./pages/NoteEditor'))
-const Planner = lazy(() => import('./pages/Planner'))
 const Settings = lazy(() => import('./pages/Settings'))
 const Learn = lazy(() => import('./pages/Learn'))
 
 const TABS = [
   { to: '/', label: 'امروز', icon: Home },
-  { to: '/calendar', label: 'تقویم', icon: CalendarDays },
+  { to: '/calendar', label: 'برنامه', icon: CalendarDays },
   { to: '/habits', label: 'عادت‌ها', icon: CheckCircle2 },
   { to: '/money', label: 'مالی', icon: Wallet },
   { to: '/more', label: 'بیشتر', icon: LayoutGrid },
 ]
+
+/** پلنر جدا حذف شد؛ آدرس قدیمی به تب «برنامه» می‌رود */
+function PlannerRedirect() {
+  const loc = useLocation()
+  return <Navigate to={`/calendar${loc.search}`} replace />
+}
 
 function TabBar() {
   const loc = useLocation()
@@ -81,8 +86,8 @@ export default function App() {
           <Suspense fallback={null}>
             <Routes>
               <Route path="/" element={<Today />} />
-              <Route path="/calendar" element={<CalendarPage />} />
-              <Route path="/planner" element={<Planner />} />
+              <Route path="/calendar" element={<Plan />} />
+              <Route path="/planner" element={<PlannerRedirect />} />
               <Route path="/habits" element={<Habits />} />
               <Route path="/money" element={<Money />} />
               <Route path="/more" element={<More />} />

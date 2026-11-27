@@ -73,7 +73,7 @@ export async function toggleStar(t: Task) {
   haptic()
 }
 
-async function addFromText(date: string, mode: Mode, text: string) {
+export async function addFromText(date: string, mode: Mode, text: string) {
   const v = text.trim()
   if (!v) return false
   if (mode === 'not') {
@@ -344,7 +344,7 @@ export default function Planner() {
 
 /* ───────────── مرور شبانه ───────────── */
 
-function NightReview({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function NightReview({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [step, setStep] = useState(0)
   const today = todayKey()
   const tomorrow = tomorrowKey()

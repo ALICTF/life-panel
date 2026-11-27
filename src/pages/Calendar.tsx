@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useNavigate } from 'react-router-dom'
-import { ChevronLeft, ChevronRight, ClipboardList, Plus } from 'lucide-react'
+import { ChevronLeft, ChevronRight, ClipboardList, ListTodo, Plus } from 'lucide-react'
 import { db } from '../db/db'
 import type { Category, Task } from '../db/types'
 import {
@@ -29,7 +29,7 @@ const readView = (): View => {
   }
 }
 
-export default function CalendarPage() {
+export default function CalendarPage({ onList }: { onList?: () => void }) {
   const [view, setViewS] = useState<View>(readView)
   const [date, setDate] = useState(todayKey())
   const [editing, setEditing] = useState<Task | null>(null)
@@ -100,9 +100,11 @@ export default function CalendarPage() {
             <h1 className="truncate text-2xl font-extrabold tracking-tight">{title}</h1>
             {sub && <p className="truncate text-sm text-muted">{sub}</p>}
           </div>
-          <button className="press grid size-10 place-items-center rounded-full bg-surface-2" onClick={() => nav('/planner')} aria-label="پلنر فردا">
-            <ClipboardList size={19} />
-          </button>
+          {onList && (
+            <button className="press grid size-10 place-items-center rounded-full bg-surface-2" onClick={onList} aria-label="نمای فهرست روز">
+              <ListTodo size={19} />
+            </button>
+          )}
           {view !== 'list' && (
             <>
               <button className="press h-10 rounded-full bg-surface-2 px-3 text-sm font-semibold" onClick={() => setDate(todayKey())}>
