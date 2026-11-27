@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Activity, ChevronLeft, Compass, GraduationCap, NotebookPen, NotebookText, Settings } from 'lucide-react'
+import { Activity, BellRing, ChevronLeft, Compass, GraduationCap, NotebookPen, NotebookText, Settings } from 'lucide-react'
 import { db } from '../db/db'
 import { fa } from '../lib/format'
 import { PageHeader } from '../ui/kit'
@@ -21,6 +21,7 @@ export default function More() {
     { to: '/health', icon: Activity, title: 'سلامت', sub: 'نمودار وزن و PAI', color: '#e11d48' },
     { to: '/notes', icon: NotebookText, title: 'یادداشت‌ها', sub: counts ? `${fa(counts.notes)} یادداشت` : '', color: '#ca8a04' },
     { to: '/reviews', icon: NotebookPen, title: 'مرورها', sub: 'هفتگی، ماهانه، سالانه', color: '#ea580c' },
+    { to: '/reminders', icon: BellRing, title: 'یادآوری‌ها', sub: 'نوتیف و تقویم گوشی', color: '#c026d3' },
     { to: '/settings', icon: Settings, title: 'تنظیمات', sub: 'ظاهر، دسته‌ها، پشتیبان', color: '#57534e' },
   ]
   return (

@@ -38,6 +38,8 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        // یادآوری هوشمند پس‌زمینه
+        importScripts: ['sw-extra.js'],
       },
     }),
   ],
