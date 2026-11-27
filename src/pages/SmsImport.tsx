@@ -6,7 +6,7 @@ import type { Transaction } from '../db/types'
 import { guessCategory, parseSms, type SmsTx } from '../lib/sms'
 import { balances } from '../lib/money'
 import { jDayMonth, nowTime, todayKey } from '../lib/date'
-import { fa, num, shortMoney, toman } from '../lib/format'
+import { fa, num, shortMoney, toman, uid } from '../lib/format'
 import { haptic } from '../lib/anim'
 import { Button, Chip, Label } from '../ui/kit'
 import { Sheet } from '../ui/Sheet'
@@ -19,11 +19,22 @@ interface Row {
   categoryId?: number
   debtId?: number
   feel?: 'need' | 'impulse'
+  note?: string
+}
+
+/** موجودی اولیهٔ حساب تازه، طوری که بعد از ثبت این پیامک‌ها موجودی دقیقاً با بانک یکی شود */
+function initialFor(rows: Row[]) {
+  const first = rows.find((r) => r.tx.balance !== undefined)?.tx
+  if (!first) return 0
+  const effect = (t: SmsTx) => (t.kind === 'expense' ? t.amount + (t.rounded || 0) : -t.amount)
+  const idx = rows.findIndex((r) => r.tx === first)
+  return rows.slice(0, idx).reduce((s, r) => s + effect(r.tx), first.balance! + effect(first))
 }
 
 export function SmsImport({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [text, setText] = useState('')
   const [rows, setRows] = useState<Row[] | null>(null)
+  // -1 یعنی «حساب جدید برای این بانک» که هنگام ثبت ساخته می‌شود
   const [accountId, setAccountId] = useState<number | undefined>()
   const [after, setAfter] = useState<{ accountId: number; smsBalance: number; appBalance: number } | null>(null)
   const accounts = useLiveQuery(() => db.accounts.orderBy('order').filter((a) => !a.archived).toArray(), []) || []
@@ -47,15 +58,21 @@ export function SmsImport({ open, onClose }: { open: boolean; onClose: () => voi
     const map = await getSetting<Record<string, number>>('smsBanks', {})
     const bank = list.find((x) => x.bank)?.bank
     const byCard = list.find((x) => x.card) && accounts.find((a) => a.last4 && a.last4 === list.find((x) => x.card)?.card)
-    const guess = (bank && map[bank]) || byCard?.id || accounts.find((a) => bank && a.name.includes(bank))?.id || accounts[0]?.id
-    setAccountId(guess)
+    const known = (bank && map[bank] && accounts.some((a) => a.id === map[bank]) ? map[bank] : undefined) || byCard?.id || accounts.find((a) => bank && a.name.includes(bank))?.id
+    // پیامک بانک نباید به «کیف پول نقد» برود؛ اگر حساب این بانک نیست، ساختنش پیش‌فرض است
+    setAccountId(known ?? (bank ? -1 : accounts.find((a) => a.kind !== 'cash')?.id ?? accounts[0]?.id))
     const usedDebts = new Set<number>()
+    const remaining = (d: (typeof debts)[number]) => d.amount - d.payments.reduce((a, x) => a + x.amount, 0)
     setRows(
       list.map((tx) => {
         const exact = txs.some((t) => t.tags?.includes(tx.key))
         const similar = !exact && txs.some((t) => t.date === tx.date && t.amount === tx.amount && (t.type === tx.kind || t.type === 'debt'))
         // واریزی که با یک قرض باز هم‌مبلغ است، پیش‌فرض «قرض» می‌شود
-        const debt = tx.kind === 'income' ? debts.find((d) => d.dir === 'borrowed' && d.amount === tx.amount && !linked.has(d.id) && !usedDebts.has(d.id!)) : undefined
+        const debt =
+          tx.kind === 'income'
+            ? debts.find((d) => !usedDebts.has(d.id!) && ((d.dir === 'borrowed' && d.amount === tx.amount && !linked.has(d.id)) || (d.dir === 'lent' && remaining(d) === tx.amount)))
+            : // برداشتی که با ماندهٔ یک بدهی برابر است، پیش‌فرض «پرداخت بدهی» می‌شود
+              debts.find((d) => !usedDebts.has(d.id!) && d.dir === 'borrowed' && remaining(d) === tx.amount)
         if (debt) usedDebts.add(debt.id!)
         return { tx, include: !exact && !similar, dup: exact ? 'exact' : similar ? 'similar' : undefined, categoryId: guessCategory(tx, cats), debtId: debt?.id }
       }),
@@ -77,10 +94,14 @@ export function SmsImport({ open, onClose }: { open: boolean; onClose: () => voi
   }
 
   const chosen = rows?.filter((r) => r.include) || []
+  const acc = accountId
   const save = async () => {
-    if (!rows || !accountId) return
+    if (!rows || !acc) return
     const bank = rows.find((r) => r.tx.bank)?.tx.bank
+    let accountId = acc!
+    if (accountId === -1) accountId = await db.accounts.add({ name: bank || 'کارت بانکی', kind: 'card', bank, color: PALETTE[2], initial: initialFor(rows), archived: false, order: accounts.length })
     if (bank) await setSetting('smsBanks', { ...(await getSetting<Record<string, number>>('smsBanks', {})), [bank]: accountId })
+    let jar: number | undefined
     for (const r of chosen) {
       const t = r.tx
       const base: Omit<Transaction, 'type' | 'amount'> = {
@@ -88,14 +109,28 @@ export function SmsImport({ open, onClose }: { open: boolean; onClose: () => voi
         date: t.date,
         time: t.time,
         tags: [t.key],
-        note: [t.purpose, t.rounded ? `${num(t.rounded)} تومان رند شد` : ''].filter(Boolean).join(' · ') || undefined,
+        note: [r.note?.trim(), t.purpose, t.rounded ? `${num(t.rounded)} تومان رند شد` : ''].filter(Boolean).join(' · ') || undefined,
         createdAt: Date.now(),
       }
-      if (r.debtId) {
-        const d = debts.find((x) => x.id === r.debtId)
-        await db.transactions.add({ ...base, type: 'debt', amount: t.amount, debtId: r.debtId, note: `قرض از ${d?.person || ''}` })
-        await db.debts.update(r.debtId, { accountId })
+      const d = r.debtId ? debts.find((x) => x.id === r.debtId) : undefined
+      if (d && d.dir === 'borrowed' && t.kind === 'income') {
+        await db.transactions.add({ ...base, type: 'debt', amount: t.amount, debtId: d.id, note: `قرض از ${d.person}` })
+        await db.debts.update(d.id!, { accountId })
+      } else if (d) {
+        // پرداخت بدهی یا دریافت طلب
+        const payments = [...d.payments, { id: uid(), amount: t.amount, date: t.date, accountId }]
+        const rem = d.amount - payments.reduce((a, x) => a + x.amount, 0)
+        await db.debts.update(d.id!, { payments, status: rem <= 0 ? 'closed' : 'open' })
+        await db.transactions.add({ ...base, type: 'debt', amount: d.dir === 'borrowed' ? -t.amount : t.amount, debtId: d.id, note: `${d.dir === 'borrowed' ? 'پرداخت بدهی به' : 'دریافت طلب از'} ${d.person}` })
       } else await db.transactions.add({ ...base, type: t.kind, amount: t.amount, categoryId: r.categoryId, feel: r.feel })
+      // مبلغ رند شدهٔ بلو هم از حساب بیرون می‌رود و به قلک پس‌انداز می‌نشیند
+      if (t.rounded && t.kind === 'expense') {
+        if (jar === undefined) {
+          const name = `قلک رند ${bank || ''}`.trim()
+          jar = (await db.accounts.filter((a) => a.name === name).first())?.id ?? (await db.accounts.add({ name, kind: 'saving', bank, color: PALETTE[1], initial: 0, archived: false, order: accounts.length + 1 }))
+        }
+        await db.transactions.add({ ...base, type: 'transfer', amount: t.rounded, toAccountId: jar, tags: [`${t.key}:round`], note: 'رند خرید' })
+      }
     }
     haptic()
     toast(`${fa(chosen.length)} تراکنش ثبت شد`)
@@ -105,7 +140,8 @@ export function SmsImport({ open, onClose }: { open: boolean; onClose: () => voi
       const accs = await db.accounts.toArray()
       const all = await db.transactions.toArray()
       const app = balances(accs, all).get(accountId) ?? 0
-      if (Math.abs(app - last.tx.balance!) >= 1) {
+      // اختلاف کمتر از ۵۰ تومان از گرد کردن ریال به تومان است
+      if (Math.abs(app - last.tx.balance!) >= 50) {
         setAfter({ accountId, smsBalance: last.tx.balance!, appBalance: app })
         setRows(null)
         return
@@ -181,15 +217,9 @@ export function SmsImport({ open, onClose }: { open: boolean; onClose: () => voi
             ))}
             {bankName && !accounts.some((a) => a.name.includes(bankName)) && (
               <Chip
-                onClick={async () => {
-                  // موجودی اولیه از پیامک اول حساب می‌شود تا بعد از ثبت، موجودی دقیقاً با بانک یکی باشد
-                  const first = rows.find((r) => r.tx.balance !== undefined)?.tx
-                  const before = first ? first.balance! + (first.kind === 'expense' ? first.amount : -first.amount) : 0
-                  const skipped = first ? rows.slice(0, rows.findIndex((r) => r.tx === first)) : []
-                  const initial = skipped.reduce((s, r) => s + (r.tx.kind === 'expense' ? r.tx.amount : -r.tx.amount), before)
-                  const id = await db.accounts.add({ name: bankName, kind: 'card', bank: bankName, color: PALETTE[2], initial, archived: false, order: accounts.length })
-                  setAccountId(id)
-                }}
+                active={accountId === -1}
+                color={PALETTE[2]}
+                onClick={() => setAccountId(-1)}
               >
                 <Plus size={14} /> حساب «{bankName}»
               </Chip>
@@ -200,7 +230,7 @@ export function SmsImport({ open, onClose }: { open: boolean; onClose: () => voi
             {rows.map((r, i) => {
               const t = r.tx
               const list = t.kind === 'expense' ? expenseCats : incomeCats
-              const cands = t.kind === 'income' ? debts.filter((d) => d.dir === 'borrowed') : []
+              const cands = t.kind === 'income' ? debts : debts.filter((d) => d.dir === 'borrowed')
               return (
                 <div key={t.key} className={`rounded-2xl p-3 transition-opacity ${r.include ? 'bg-surface-2' : 'bg-surface-2/50 opacity-60'}`}>
                   <div className="flex items-center gap-3">
@@ -222,7 +252,7 @@ export function SmsImport({ open, onClose }: { open: boolean; onClose: () => voi
                     <div className="no-scrollbar -mx-3 mt-2 flex gap-1.5 overflow-x-auto px-3">
                       {cands.map((d) => (
                         <Chip key={d.id} active={r.debtId === d.id} onClick={() => set(i, { debtId: r.debtId === d.id ? undefined : d.id, categoryId: undefined })}>
-                          🤝 قرض از {d.person}
+                          🤝 {t.kind === 'expense' ? `پرداخت بدهی به ${d.person}` : d.dir === 'borrowed' ? `قرض از ${d.person}` : `دریافت طلب از ${d.person}`}
                         </Chip>
                       ))}
                       {list.map((c) => (
@@ -231,6 +261,14 @@ export function SmsImport({ open, onClose }: { open: boolean; onClose: () => voi
                         </Chip>
                       ))}
                     </div>
+                  )}
+                  {r.include && !r.debtId && (
+                    <input
+                      className="field mt-2 h-10 bg-surface py-0 text-sm"
+                      placeholder={t.kind === 'expense' ? 'بابت چی بود؟ (اختیاری)؛ مثلاً قهوه' : 'از کجا بود؟ (اختیاری)'}
+                      value={r.note || ''}
+                      onChange={(e) => set(i, { note: e.target.value })}
+                    />
                   )}
                   {r.include && t.kind === 'expense' && (
                     <div className="mt-1.5 flex gap-1.5">

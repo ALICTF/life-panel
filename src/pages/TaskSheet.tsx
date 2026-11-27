@@ -60,7 +60,7 @@ export function TaskSheet({ task, onClose }: { task: Task | null; onClose: () =>
           skip: [],
         }
         await db.recurring.add(r)
-        await ensureRecurringTasks(data.date, addDaysKey(data.date, 60))
+        await ensureRecurringTasks(data.date, addDaysKey(data.date, 21))
       } else {
         await db.tasks.add({ ...data, originalDate: data.date })
       }

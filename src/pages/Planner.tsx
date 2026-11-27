@@ -68,6 +68,8 @@ export async function toggleStar(t: Task) {
     return
   }
   await db.tasks.update(t.id!, { star: !t.star })
+  // ستاره زدن برای فردا یعنی پلنر فردا پر شده
+  if (t.date > todayKey()) await savePlan(t.date, {})
   haptic()
 }
 

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Bar, Doughnut } from 'react-chartjs-2'
 import { ArrowLeftRight, ChevronLeft, ChevronRight, CreditCard, HandCoins, PiggyBank, Plus, Search, Scale, Trash2, Wallet } from 'lucide-react'
-import { db, PALETTE } from '../db/db'
+import { db, getSetting, PALETTE, setSetting } from '../db/db'
 import type { Account, Category, Debt, Transaction } from '../db/types'
 import { diffDays, jDayMonth, jf, jMonthKey, jMonthLabel, jMonthRange, relDay, shiftMonth, todayKey, nowTime } from '../lib/date'
 import { fa, num, pct, shortMoney, toman, uid } from '../lib/format'
@@ -98,57 +98,93 @@ export default function Money() {
 
 type M = ReturnType<typeof useMoney>
 
-/** پیدا کردن درآمد/خرج‌هایی که در واقع همان قرض ثبت‌شده‌اند (دوبار شمرده شده‌اند) */
+interface LoanIssue {
+  key: string
+  text: string
+  action: string
+  fix: () => Promise<unknown>
+}
+
+/** قرض‌ها و بازپرداخت‌هایی که دوبار ثبت شده‌اند (یک بار به‌عنوان درآمد/خرج و یک بار در طلب و بدهی) */
 function LoanFix({ m }: { m: M }) {
   const debts = useLiveQuery(() => db.debts.toArray(), []) || []
   const linked = new Set(m.txs.filter((t) => t.debtId).map((t) => t.debtId))
   const used = new Set<number>()
-  const pairs: { d: Debt; t: Transaction }[] = []
+  const near = (a: string, b: string) => Math.abs(diffDays(a, b)) <= 3
+  const issues: LoanIssue[] = []
+
   for (const d of debts) {
-    if (linked.has(d.id)) continue
-    const type = d.dir === 'borrowed' ? 'income' : 'expense'
-    const t = m.txs.find((x) => x.type === type && !used.has(x.id!) && x.amount === d.amount && Math.abs(diffDays(x.date, d.date)) <= 3)
-    if (t) {
-      used.add(t.id!)
-      pairs.push({ d, t })
+    const borrowed = d.dir === 'borrowed'
+    // ۱) خود قرض هم درآمد/خرج ثبت شده
+    if (!linked.has(d.id)) {
+      const t = m.txs.find((x) => x.type === (borrowed ? 'income' : 'expense') && !used.has(x.id!) && x.amount === d.amount && near(x.date, d.date))
+      if (t) {
+        used.add(t.id!)
+        issues.push({
+          key: `l${d.id}`,
+          text: `${borrowed ? 'قرض از' : 'قرض به'} ${d.person} (${shortMoney(d.amount)}، ${jDayMonth(t.date)}) به‌صورت ${borrowed ? 'درآمد' : 'خرج'} هم ثبت شده.`,
+          action: 'اصلاح',
+          fix: async () => {
+            await db.transactions.update(t.id!, { type: 'debt', amount: borrowed ? t.amount : -t.amount, debtId: d.id, categoryId: undefined, feel: undefined, note: `${borrowed ? 'قرض از' : 'قرض به'} ${d.person}` })
+            await db.debts.update(d.id!, { accountId: t.accountId })
+          },
+        })
+      }
+    }
+    // ۲) بازپرداخت هم خرج/درآمد ثبت شده
+    for (const p of d.payments) {
+      const payTx = m.txs.find((x) => x.type === 'debt' && x.debtId === d.id && Math.abs(x.amount) === p.amount && (borrowed ? x.amount < 0 : x.amount > 0) && near(x.date, p.date))
+      const dup = m.txs.find((x) => x.type === (borrowed ? 'expense' : 'income') && !x.debtId && !used.has(x.id!) && x.amount === p.amount && near(x.date, p.date))
+      if (!dup) continue
+      used.add(dup.id!)
+      if (payTx) {
+        issues.push({
+          key: `p${p.id}`,
+          text: `${borrowed ? 'پرداخت بدهی به' : 'دریافت طلب از'} ${d.person} (${shortMoney(p.amount)}، ${jDayMonth(dup.date)}) یک بار هم ${borrowed ? 'خرج' : 'درآمد'} ثبت شده و از موجودی دوبار ${borrowed ? 'کم' : 'اضافه'} شده.`,
+          action: 'حذف تکراری',
+          fix: () => db.transactions.delete(dup.id!),
+        })
+      } else {
+        issues.push({
+          key: `p${p.id}`,
+          text: `${borrowed ? 'خرج' : 'درآمد'} ${shortMoney(p.amount)} در ${jDayMonth(dup.date)} همان ${borrowed ? 'پرداخت بدهی به' : 'دریافت طلب از'} ${d.person} است.`,
+          action: 'اصلاح',
+          fix: async () => {
+            await db.transactions.update(dup.id!, { type: 'debt', amount: borrowed ? -dup.amount : dup.amount, debtId: d.id, categoryId: undefined, feel: undefined, note: `${borrowed ? 'پرداخت بدهی به' : 'دریافت طلب از'} ${d.person}` })
+            await db.debts.update(d.id!, { payments: d.payments.map((x) => (x.id === p.id ? { ...x, accountId: dup.accountId } : x)) })
+          },
+        })
+      }
     }
   }
-  if (!pairs.length) return null
-  const fix = async (p: { d: Debt; t: Transaction }) => {
-    await db.transactions.update(p.t.id!, {
-      type: 'debt',
-      amount: p.d.dir === 'borrowed' ? p.t.amount : -p.t.amount,
-      debtId: p.d.id,
-      categoryId: undefined,
-      feel: undefined,
-      note: `${p.d.dir === 'borrowed' ? 'قرض از' : 'قرض به'} ${p.d.person}`,
-    })
-    await db.debts.update(p.d.id!, { accountId: p.t.accountId })
-  }
+  if (!issues.length) return null
   return (
     <div className="mb-3 rounded-2xl bg-warn-soft p-4">
-      <p className="text-sm leading-7">
-        <b>{fa(pairs.length)} قرض</b> هم به‌صورت {pairs[0].d.dir === 'borrowed' ? 'درآمد' : 'خرج'} ثبت شده و دوبار حساب می‌شود. با اصلاح، موجودی تغییر نمی‌کند؛ فقط از گزارش درآمد و خرج بیرون می‌رود.
-      </p>
+      <p className="text-sm font-bold">ثبت‌های تکراری طلب و بدهی</p>
+      <p className="mt-1 text-xs leading-6 text-muted">این موارد گزارش درآمد و خرج را اشتباه نشان می‌دهند. اگر قبلاً اختلاف موجودی را با «تطبیق» جبران کرده‌ای، بعد از اصلاح یک بار دیگر موجودی را با پیامک یا کارت تطبیق بده.</p>
       <div className="mt-2 divide-y divide-warn/20 text-sm">
-        {pairs.map((p) => (
-          <div key={p.d.id} className="flex items-center justify-between gap-2 py-2">
-            <span className="min-w-0 truncate">
-              {p.d.person} · <span className="tnum">{shortMoney(p.d.amount)}</span> · {jDayMonth(p.t.date)}
-            </span>
-            <button className="press shrink-0 rounded-xl bg-surface px-3 py-1.5 text-xs font-bold" onClick={() => fix(p)}>
-              اصلاح
+        {issues.map((i) => (
+          <div key={i.key} className="flex items-center justify-between gap-3 py-2.5">
+            <span className="min-w-0 leading-6">{i.text}</span>
+            <button
+              className="press shrink-0 rounded-xl bg-surface px-3 py-1.5 text-xs font-bold"
+              onClick={async () => {
+                await i.fix()
+                toast('اصلاح شد')
+              }}
+            >
+              {i.action}
             </button>
           </div>
         ))}
       </div>
-      {pairs.length > 1 && (
+      {issues.length > 1 && (
         <Button
           variant="soft"
           block
           className="mt-2 h-10 bg-surface text-sm"
           onClick={async () => {
-            for (const p of pairs) await fix(p)
+            for (const i of issues) await i.fix()
             toast('همه اصلاح شدند')
           }}
         >
@@ -358,6 +394,7 @@ function AccountSheet({ a, onClose }: { a: Account | null; onClose: () => void }
           <button key={c} onClick={() => set({ color: c })} className="press size-9 rounded-full" style={{ background: c, outline: cur.color === c ? `3px solid ${c}` : 'none', outlineOffset: 2 }} aria-label="رنگ" />
         ))}
       </div>
+      {!isNew && cur.kind !== 'cash' && <MoveSms account={cur} />}
       {!isNew && (
         <Button
           variant="danger"
@@ -379,6 +416,39 @@ function AccountSheet({ a, onClose }: { a: Account | null; onClose: () => void }
         </Button>
       )}
     </Sheet>
+  )
+}
+
+/** تراکنش‌های پیامکی که به حساب دیگری (معمولاً نقد) رفته‌اند، به این حساب منتقل می‌شوند */
+function MoveSms({ account }: { account: Account }) {
+  const others = useLiveQuery(
+    () => db.transactions.filter((t) => t.accountId !== account.id && (t.tags?.some((g) => g.startsWith('sms:')) || (t.type === 'adjust' && t.note === 'تطبیق با پیامک بانک'))).toArray(),
+    [account.id],
+  ) || []
+  if (!others.length) return null
+  return (
+    <div className="mt-5 rounded-2xl bg-surface-2 p-3 text-sm leading-7">
+      <p>
+        <b>{fa(others.length)} تراکنش</b> از پیامک بانک در حساب دیگری ثبت شده‌اند. اگر مال این کارت هستند، منتقلشان کن تا موجودی نقد و کارت جدا شود.
+      </p>
+      <Button
+        variant="soft"
+        block
+        className="mt-2 h-10 bg-surface text-sm"
+        onClick={async () => {
+          await db.transactions.bulkUpdate(others.map((t) => ({ key: t.id!, changes: { accountId: account.id } })))
+          const key = account.bank || account.name
+          const map = await getSetting<Record<string, number>>('smsBanks', {})
+          // پیامک‌های بعدی این بانک هم مستقیم به همین حساب می‌روند
+          const next = Object.fromEntries(Object.entries(map).map(([k, v]) => [k, account.name.includes(k) || account.bank === k ? account.id! : v]))
+          if (!Object.values(next).includes(account.id!)) next[key] = account.id!
+          await setSetting('smsBanks', next)
+          toast('منتقل شد؛ حالا موجودی این کارت را یک بار تطبیق بده')
+        }}
+      >
+        انتقال به «{account.name}»
+      </Button>
+    </div>
   )
 }
 

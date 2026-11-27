@@ -110,15 +110,21 @@ function MealSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const today = todayKey()
   const [note, setNote] = useState('')
   const [carbs, setCarbs] = useState(false)
+  const [ago, setAgo] = useState(0) // دقیقه قبل؛ برای ثبت دیرهنگام
+  const [custom, setCustom] = useState('')
   const meals = useLiveQuery(() => db.meals.where('date').equals(today).sortBy('time'), [today]) || []
   const last = meals.at(-1)
   const since = last ? toMin(nowTime()) - toMin(last.time) : undefined
 
   const log = async (type: MealType) => {
-    await db.meals.add({ date: today, type, time: nowTime(), at: Date.now(), note: note.trim() || undefined, carbs: carbs || undefined })
+    const time = custom || fromMin(Math.max(0, toMin(nowTime()) - ago))
+    const at = Date.now() - (toMin(nowTime()) - toMin(time)) * 60000
+    await db.meals.add({ date: today, type, time, at, note: note.trim() || undefined, carbs: carbs || undefined })
     haptic()
     setNote('')
     setCarbs(false)
+    setAgo(0)
+    setCustom('')
     // میان‌وعده یعنی عادت «ریزه‌خواری» امروز انجام شده
     if (type === 'snack') {
       const h = (await db.habits.where('status').equals('active').toArray()).find((x) => x.type === 'bad' && /ریزه|میان/.test(x.name))
@@ -141,13 +147,29 @@ function MealSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
               <span className="text-3xl">{m.icon}</span>
               <span>
                 <span className="block font-bold">{m.label}</span>
-                <span className="block text-xs text-muted">{had && m.type !== 'snack' ? 'ثبت شده' : 'الان خوردم'}</span>
+                <span className="block text-xs text-muted">{had && m.type !== 'snack' ? 'ثبت شده' : ago || custom ? 'خوردم' : 'الان خوردم'}</span>
               </span>
             </button>
           )
         })}
       </div>
-      <input className="field mt-3 text-sm" placeholder="اختیاری: چی خوردی؟ (قبل از زدن دکمه بنویس)" value={note} onChange={(e) => setNote(e.target.value)} />
+      <div className="mt-3 flex items-center gap-1.5">
+        <span className="shrink-0 text-xs text-muted">کی؟</span>
+        <div className="no-scrollbar flex flex-1 gap-1.5 overflow-x-auto">
+          {[
+            [0, 'الان'],
+            [60, '۱ ساعت پیش'],
+            [120, '۲ ساعت پیش'],
+            [240, '۴ ساعت پیش'],
+          ].map(([v, l]) => (
+            <Chip key={v} active={!custom && ago === v} onClick={() => { setAgo(v as number); setCustom('') }}>
+              {l}
+            </Chip>
+          ))}
+          <input type="time" className={`field tnum h-9 w-24 shrink-0 py-0 text-sm ${custom ? 'ring-2 ring-accent' : ''}`} value={custom} onChange={(e) => setCustom(e.target.value)} aria-label="ساعت دقیق" />
+        </div>
+      </div>
+      <input className="field mt-2 text-sm" placeholder="اختیاری: چی خوردی؟ (قبل از زدن دکمه بنویس)" value={note} onChange={(e) => setNote(e.target.value)} />
       <button className={`press mt-2 rounded-full px-3 py-1.5 text-sm ${carbs ? 'bg-warn text-white' : 'bg-surface-2 text-muted'}`} onClick={() => setCarbs(!carbs)}>
         🍞 کربوهیدرات داشت
       </button>
@@ -222,14 +244,24 @@ function MedSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [edit, setEdit] = useState<Med | null>(null)
   const now = toMin(nowTime())
 
+  const [askFor, setAskFor] = useState<{ m: Med; dose: number } | null>(null)
+  const [askTime, setAskTime] = useState('')
+  const record = async (m: Med, dose: number, time?: string) => {
+    const at = time ? Date.now() - (toMin(nowTime()) - toMin(time)) * 60000 : Date.now()
+    await db.medLogs.add({ medId: m.id!, date: today, dose, at })
+    await logEvent('med_taken', m.id, { planned: m.times[dose], hour: new Date(at).getHours(), late: !!time })
+    haptic()
+  }
   const toggle = async (m: Med, dose: number) => {
     const ex = logs.find((l) => l.medId === m.id && l.dose === dose)
-    if (ex) await db.medLogs.delete(ex.id!)
-    else {
-      await db.medLogs.add({ medId: m.id!, date: today, dose, at: Date.now() })
-      await logEvent('med_taken', m.id, { planned: m.times[dose], hour: new Date().getHours() })
-      haptic()
+    if (ex) return db.medLogs.delete(ex.id!)
+    // اگر بیش از یک ساعت از ساعت برنامه گذشته، می‌پرسیم کی خوردی
+    if (now > toMin(m.times[dose]) + 60) {
+      setAskTime(m.times[dose])
+      setAskFor({ m, dose })
+      return
     }
+    await record(m, dose)
   }
 
   return (
@@ -267,6 +299,25 @@ function MedSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
         <Plus size={18} /> افزودن دارو
       </Button>
       <MedEdit m={edit} onClose={() => setEdit(null)} />
+      <Sheet open={!!askFor} onClose={() => setAskFor(null)} title="کی خوردی؟">
+        {askFor && (
+          <div className="space-y-2">
+            <p className="text-sm text-muted">💊 {askFor.m.name} · نوبت ساعت {fa(askFor.m.times[askFor.dose])}</p>
+            <Button block onClick={async () => { await record(askFor.m, askFor.dose, askFor.m.times[askFor.dose]); setAskFor(null) }}>
+              سر ساعت خوردم ({fa(askFor.m.times[askFor.dose])})
+            </Button>
+            <Button variant="soft" block onClick={async () => { await record(askFor.m, askFor.dose); setAskFor(null) }}>
+              همین الان خوردم
+            </Button>
+            <div className="flex gap-2">
+              <input type="time" className="field tnum flex-1" value={askTime} onChange={(e) => setAskTime(e.target.value)} />
+              <Button variant="soft" disabled={!askTime} onClick={async () => { await record(askFor.m, askFor.dose, askTime); setAskFor(null) }}>
+                ساعت دیگر
+              </Button>
+            </div>
+          </div>
+        )}
+      </Sheet>
     </Sheet>
   )
 }
