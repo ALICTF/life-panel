@@ -43,6 +43,11 @@ export default function Plan() {
       setReview(true)
       setMode('list')
       setParams({}, { replace: true })
+    } else if (params.get('new')) {
+      // میان‌بر «کار جدید»: کادر نوشتن آماده می‌شود
+      setMode('list')
+      setParams({}, { replace: true })
+      setTimeout(() => (document.querySelector('input[enterkeyhint=send]') as HTMLInputElement | null)?.focus(), 400)
     }
   }, [params, setParams])
 

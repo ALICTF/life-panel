@@ -8,6 +8,7 @@ export interface HealthEntry {
   energy?: number // 1..5
   sleep?: number // ساعت
   water?: number // لیوان
+  waist?: number // دور کمر (سانتی‌متر)
   updatedAt: number
 }
 
@@ -34,6 +35,7 @@ export interface Habit {
   createdAt: number
   archivedAt?: number
   result?: HabitResult
+  ifThen?: string // برنامهٔ «اگر وسوسه شدم، آنگاه…»
 }
 
 export interface HabitLog {
@@ -327,5 +329,13 @@ export interface Word {
   meaning: string
   reviews: number
   known?: boolean
+  createdAt: number
+}
+
+export interface Photo {
+  id?: number
+  date: string
+  blob: Blob
+  weight?: number
   createdAt: number
 }

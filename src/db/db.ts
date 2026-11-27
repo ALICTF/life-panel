@@ -1,6 +1,6 @@
 import Dexie, { type Table } from 'dexie'
 import type {
-  Account, Budget, Category, DayPlan, Debt, FocusSession, Goal, Habit, HabitLog, HealthEntry, LearnItem, LearnLog, Word,
+  Account, Budget, Category, DayPlan, Debt, FocusSession, Goal, Habit, HabitLog, HealthEntry, LearnItem, LearnLog, Photo, Word,
   LogEvent, Meal, Med, MedLog, Note, Recurring, Review, Setting, Task, Transaction, Workout,
 } from './types'
 
@@ -29,6 +29,7 @@ export class PanelDB extends Dexie {
   learn!: Table<LearnItem, number>
   learnLogs!: Table<LearnLog, number>
   words!: Table<Word, number>
+  photos!: Table<Photo, number>
 
   constructor() {
     super('panel')
@@ -73,6 +74,8 @@ export class PanelDB extends Dexie {
       learnLogs: '++id, itemId, date',
       words: '++id, itemId',
     })
+    // نسخهٔ ۵: عکس‌های پیشرفت (فقط روی گوشی؛ در پشتیبان JSON نیست)
+    this.version(5).stores({ photos: '++id, date' })
   }
 }
 

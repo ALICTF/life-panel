@@ -23,6 +23,12 @@ export default defineConfig({
         orientation: 'portrait',
         background_color: '#f4f3ef',
         theme_color: '#f4f3ef',
+        shortcuts: [
+          { name: 'ثبت خرج', short_name: 'خرج', url: './#/money?new=1', icons: [{ src: 'pwa-192x192.png', sizes: '192x192' }] },
+          { name: 'ثبت وزن', short_name: 'وزن', url: './#/health', icons: [{ src: 'pwa-192x192.png', sizes: '192x192' }] },
+          { name: 'کار جدید', short_name: 'کار', url: './#/calendar?new=1', icons: [{ src: 'pwa-192x192.png', sizes: '192x192' }] },
+          { name: 'فردا را بچین', short_name: 'فردا', url: './#/calendar?review=1', icons: [{ src: 'pwa-192x192.png', sizes: '192x192' }] },
+        ],
         icons: [
           { src: 'pwa-64x64.png', sizes: '64x64', type: 'image/png' },
           { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' },

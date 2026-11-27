@@ -20,9 +20,11 @@ import { TaskSheet } from './TaskSheet'
 import { TaskRow, sortTasks, useTaskCats } from './task-ui'
 import { PlanList, toggleStar } from './Planner'
 import { TxSheet, blankTx } from './TxSheet'
+import { AllowanceCard } from './money-plan'
 import { GoalCard, useGoalCtx } from './Goals'
 import { periodOf } from './Reviews'
 import { QuickBar } from './QuickLog'
+import { InsightCard, RiskCard } from './cards'
 import { TodayLearn } from './Learn'
 
 export default function Today() {
@@ -85,12 +87,16 @@ export default function Today() {
           <SummaryRing label="بایدها" value={mustTotal ? mustDone / mustTotal : 0} text={mustTotal ? `${fa(mustDone)}/${fa(mustTotal)}` : '—'} color="var(--warn)" />
         </div>
 
+        <RiskCard />
+
         {/* ثبت سریع */}
         <div>
           <QuickBar />
         </div>
 
         {/* یادآوری‌های داخلی */}
+        <InsightCard />
+
         {dueGoals.map((g) => {
           const reached = clamp01(goalProgress(g, ctx)) >= 1
           const close = async (status: Goal['status']) => {
@@ -145,8 +151,8 @@ export default function Today() {
             text="بیش از یک هفته است پشتیبان نگرفته‌ای."
             action="پشتیبان"
             onClick={async () => {
-              await exportBackup()
-              toast('فایل پشتیبان ذخیره شد')
+              const r = await exportBackup(true)
+              if (r === 'downloaded') toast('فایل پشتیبان ذخیره شد')
             }}
           />
         )}
@@ -213,6 +219,7 @@ export default function Today() {
 
         {/* مالی */}
         <Card title="مالی" action={<MoreLink to="/money" />}>
+          <AllowanceCard compact />
           <div className="flex items-end justify-between gap-3">
             <div>
               <p className="text-xs text-muted">خرج امروز</p>

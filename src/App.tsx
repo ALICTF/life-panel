@@ -18,6 +18,7 @@ const Notes = lazy(() => import('./pages/Notes'))
 const NoteEditor = lazy(() => import('./pages/NoteEditor'))
 const Settings = lazy(() => import('./pages/Settings'))
 const Learn = lazy(() => import('./pages/Learn'))
+const Report = lazy(() => import('./pages/Report'))
 
 const TABS = [
   { to: '/', label: 'امروز', icon: Home },
@@ -37,7 +38,7 @@ function TabBar() {
   const loc = useLocation()
   const hide = loc.pathname.startsWith('/notes/')
   if (hide) return null
-  const moreActive = ['/more', '/health', '/goals', '/reviews', '/notes', '/settings', '/learn'].some((p) => loc.pathname.startsWith(p))
+  const moreActive = ['/more', '/health', '/goals', '/reviews', '/notes', '/settings', '/learn', '/report'].some((p) => loc.pathname.startsWith(p))
   return (
     <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/90 backdrop-blur-lg safe-bottom">
       <div className="mx-auto flex max-w-xl">
@@ -98,6 +99,7 @@ export default function App() {
               <Route path="/notes/:id" element={<NoteEditor />} />
               <Route path="/settings" element={<Settings />} />
               <Route path="/learn" element={<Learn />} />
+              <Route path="/report" element={<Report />} />
             </Routes>
           </Suspense>
         )}

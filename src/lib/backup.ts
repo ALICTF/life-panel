@@ -5,8 +5,27 @@ import { jShort, todayKey, weekIndex, weekStart } from './date'
 const APP = 'panel'
 const VERSION = 1
 
-function download(name: string, data: unknown) {
-  const blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' })
+export const canShareFiles = () => {
+  try {
+    return !!navigator.canShare?.({ files: [new File(['x'], 'x.json', { type: 'application/json' })] })
+  } catch {
+    return false
+  }
+}
+
+/** فایل را به منوی اشتراک‌گذاری گوشی می‌دهد (مثلاً تلگرام)؛ اگر نشد دانلود می‌کند */
+async function deliver(name: string, data: unknown, share = false) {
+  const text = JSON.stringify(data, null, 1)
+  if (share && canShareFiles()) {
+    const file = new File([text], name, { type: 'application/json' })
+    try {
+      await navigator.share({ files: [file], title: name })
+      return 'shared'
+    } catch (e) {
+      if ((e as Error)?.name === 'AbortError') return 'cancelled'
+    }
+  }
+  const blob = new Blob([text], { type: 'application/json' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
@@ -15,6 +34,7 @@ function download(name: string, data: unknown) {
   a.click()
   a.remove()
   setTimeout(() => URL.revokeObjectURL(url), 2000)
+  return 'downloaded'
 }
 
 async function dumpAll() {
@@ -23,10 +43,11 @@ async function dumpAll() {
   return tables
 }
 
-export async function exportBackup() {
+export async function exportBackup(share = false) {
   const tables = await dumpAll()
-  download(`panel-backup-${jShort(todayKey()).replace(/\//g, '-')}.json`, { app: APP, version: VERSION, exportedAt: new Date().toISOString(), tables })
-  await setSetting('lastBackup', Date.now())
+  const r = await deliver(`panel-backup-${jShort(todayKey()).replace(/\//g, '-')}.json`, { app: APP, version: VERSION, exportedAt: new Date().toISOString(), tables }, share)
+  if (r !== 'cancelled') await setSetting('lastBackup', Date.now())
+  return r
 }
 
 export interface BackupFile {
@@ -60,7 +81,7 @@ export async function wipeAll() {
 
 const SCHEMA = {
   توضیح: 'خروجی داشبورد شخصی برای تحلیل الگوهای رفتاری. تاریخ‌ها میلادی (yyyy-MM-dd)، مبالغ به تومان، زمان‌ها میلی‌ثانیهٔ یونیکس.',
-  health: 'سلامت روزانه: weight وزن (کیلوگرم)، pai امتیاز PAI ساعت، mood حال ۱ تا ۵، energy انرژی ۱ تا ۵، sleep ساعت خواب',
+  health: 'سلامت روزانه: weight وزن (کیلوگرم)، pai امتیاز PAI ساعت، mood حال ۱ تا ۵، energy انرژی ۱ تا ۵، sleep ساعت خواب، water لیوان آب، waist دور کمر (سانتی‌متر)',
   habits: 'عادت‌ها: type خوب (good) یا بد (bad)، days طول دوره، start شروع، result نتیجهٔ دورهٔ بایگانی‌شده',
   habitLogs: 'هر ردیف یعنی آن عادت آن روز انجام شده. برای عادت بد یعنی لغزش. at زمان دقیق تیک، trigger علت لغزش',
   tasks: 'تسک‌ها: date روز فعلی، originalDate روز برنامه‌ریزی اولیه، postponed تعداد عقب‌افتادن، start/end ساعت برنامه، doneAt زمان واقعی انجام، status: todo/done/dropped',
@@ -84,7 +105,7 @@ const SCHEMA = {
   events: 'لاگ رفتاری: app_open_day، habit_done، habit_slip (با ساعت)، task_done (با ساعت و تأخیر)، task_postponed و غیره',
 }
 
-export async function exportForAnalysis() {
+export async function exportForAnalysis(share = false) {
   const tables = await dumpAll()
   const habits = await db.habits.toArray()
   const logs = await db.habitLogs.toArray()
@@ -190,7 +211,7 @@ export async function exportForAnalysis() {
       if (l.trigger) triggers[l.trigger] = (triggers[l.trigger] || 0) + 1
     }
 
-  download(`panel-analysis-${jShort(todayKey()).replace(/\//g, '-')}.json`, {
+  return deliver(`panel-analysis-${jShort(todayKey()).replace(/\//g, '-')}.json`, {
     app: APP,
     kind: 'analysis',
     exportedAt: new Date().toISOString(),
@@ -203,5 +224,5 @@ export async function exportForAnalysis() {
       slipTriggers: triggers,
     },
     tables,
-  })
+  }, share)
 }

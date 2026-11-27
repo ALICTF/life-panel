@@ -289,3 +289,14 @@ textarea::placeholder {
   font-size: 14px;
   color: var(--accent);
 }
+
+/* چاپ گزارش پزشک */
+.print-only { display: none; }
+@media print {
+  nav, .no-print, .fixed { display: none !important; }
+  .print-only { display: block; }
+  html, body { background: #fff !important; color: #000; }
+  main { padding: 0 !important; max-width: none !important; }
+  .card { box-shadow: none !important; border: 1px solid #ddd; break-inside: avoid; }
+  .text-muted { color: #555 !important; }
+}

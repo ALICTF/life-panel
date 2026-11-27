@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Bar, Doughnut } from 'react-chartjs-2'
 import { ArrowLeftRight, ChevronLeft, ChevronRight, CreditCard, HandCoins, PiggyBank, Plus, Search, Scale, Trash2, Wallet } from 'lucide-react'
@@ -7,6 +8,8 @@ import type { Account, Category, Debt, Transaction } from '../db/types'
 import { diffDays, jDayMonth, jf, jMonthKey, jMonthLabel, jMonthRange, relDay, shiftMonth, todayKey, nowTime } from '../lib/date'
 import { fa, num, pct, shortMoney, toman, uid } from '../lib/format'
 import { balances, debtRemaining, rootCat, sumBy } from '../lib/money'
+import { getPlan, payoffOrder } from '../lib/moneyplan'
+import { AllowanceCard } from './money-plan'
 import { baseOptions, css } from '../lib/chart'
 import { useCountUp, useStagger } from '../lib/anim'
 import { Button, Card, Chip, Empty, Fab, Label, MoneyInput, PageHeader, Progress, Segmented, Stat } from '../ui/kit'
@@ -33,6 +36,14 @@ export default function Money() {
   const [tx, setTx] = useState<Transaction | null>(null)
   const [sms, setSms] = useState(false)
   const m = useMoney()
+  // میان‌بر «ثبت خرج» روی آیکون برنامه
+  const [params, setParams] = useSearchParams()
+  useEffect(() => {
+    if (params.get('new')) {
+      setTx(blankTx())
+      setParams({}, { replace: true })
+    }
+  }, [params, setParams])
   const { from, to } = jMonthRange(month)
   const monthTx = m.txs.filter((t) => t.date >= from && t.date <= to)
   const income = sumBy(monthTx, 'income')
@@ -81,6 +92,7 @@ export default function Money() {
         ))}
       </div>
 
+      <AllowanceCard />
       <LoanFix m={m} />
 
       {tab === 'tx' && <TxList txs={monthTx} m={m} onOpen={setTx} />}
@@ -594,6 +606,7 @@ function Debts({ m }: { m: M }) {
           <Stat label="بدهی من به دیگران" value={shortMoney(borrowed)} tone="bad" />
         </div>
       </Card>
+      <PayoffPlan debts={debts} />
       {!debts.length && (
         <Card>
           <Empty icon={<HandCoins />} title="طلب یا بدهی ثبت نشده" text="پولی که قرض دادی یا گرفتی را ثبت کن تا یادت نرود و مانده‌اش خودکار حساب شود." />
@@ -862,5 +875,29 @@ function Report({ month, m }: { month: string; m: M }) {
         </div>
       </Card>
     </div>
+  )
+}
+
+/* ───────────── برنامهٔ مالی ماه ───────────── */
+
+function PayoffPlan({ debts }: { debts: Debt[] }) {
+  const plan = useLiveQuery(() => getPlan(), [])
+  if (!plan?.repay) return null
+  const rows = payoffOrder(debts, plan.repay)
+  if (!rows.length) return null
+  return (
+    <Card title="ترتیب بازپرداخت">
+      <p className="-mt-1 mb-2 text-xs leading-6 text-muted">ماهی {shortMoney(plan.repay)} تومان؛ کوچک‌ترین بدهی اول تا زودتر یکی تمام شود و انگیزه بماند.</p>
+      <div className="divide-y divide-line">
+        {rows.map((r, i) => (
+          <div key={r.d.id} className="flex items-center gap-3 py-2.5 text-sm">
+            <span className="grid size-7 place-items-center rounded-full bg-surface-2 text-xs font-bold">{fa(i + 1)}</span>
+            <span className="flex-1 font-medium">{r.d.person}</span>
+            <span className="tnum text-muted">{shortMoney(r.remaining)}</span>
+            <span className="w-24 text-start text-xs text-good">{r.label ? `تسویه ${r.label}` : ''}</span>
+          </div>
+        ))}
+      </div>
+    </Card>
   )
 }

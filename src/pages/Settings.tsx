@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { BrainCircuit, ChevronLeft, Download, HardDrive, Moon, Plus, Sun, SunMoon, Trash2, Upload, X } from 'lucide-react'
+import { Send, BrainCircuit, ChevronLeft, Download, HardDrive, Moon, Plus, Sun, SunMoon, Trash2, Upload, X } from 'lucide-react'
 import { db, getSetting, PALETTE, setSetting } from '../db/db'
 import type { Category } from '../db/types'
-import { exportBackup, exportForAnalysis, readBackup, restoreBackup, wipeAll, type BackupFile } from '../lib/backup'
+import { canShareFiles, exportBackup, exportForAnalysis, readBackup, restoreBackup, wipeAll, type BackupFile } from '../lib/backup'
 import { jLong, dkey } from '../lib/date'
 import { fa, num } from '../lib/format'
 import { SKINS, useTheme } from '../lib/theme'
@@ -92,19 +92,33 @@ export default function Settings() {
           <p className="mt-2 text-sm">
             آخرین پشتیبان: <b>{lastBackup ? jLong(dkey(new Date(lastBackup))) : 'هنوز گرفته نشده'}</b>
           </p>
-          <div className="mt-3 grid grid-cols-2 gap-2">
+          {canShareFiles() && (
             <Button
+              block
+              className="mt-3"
+              onClick={async () => {
+                const r = await exportBackup(true)
+                if (r === 'downloaded') toast('فایل پشتیبان دانلود شد')
+              }}
+            >
+              <Send size={18} /> ارسال پشتیبان به تلگرام
+            </Button>
+          )}
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            <Button
+              variant={canShareFiles() ? 'soft' : 'primary'}
               onClick={async () => {
                 await exportBackup()
                 toast('فایل پشتیبان دانلود شد')
               }}
             >
-              <Download size={18} /> گرفتن پشتیبان
+              <Download size={18} /> دانلود
             </Button>
             <Button variant="soft" onClick={() => file.current?.click()}>
               <Upload size={18} /> بازگردانی
             </Button>
           </div>
+          {canShareFiles() && <p className="mt-2 text-xs text-muted">در منوی باز شده تلگرام را انتخاب کن و فایل را در Saved Messages بفرست.</p>}
           <input
             ref={file}
             type="file"
@@ -140,17 +154,23 @@ export default function Settings() {
           <p className="text-sm leading-7 text-muted">
             فایلی با همهٔ داده‌ها، توضیح هر فیلد و خلاصهٔ آماری (هفتگی، روزهای هفته، ساعت لغزش‌ها و علت‌ها) ساخته می‌شود. این فایل را خودت برای تحلیل به Claude می‌دهی؛ برنامه هیچ داده‌ای را جایی نمی‌فرستد.
           </p>
-          <Button
-            variant="soft"
-            block
-            className="mt-3"
-            onClick={async () => {
-              await exportForAnalysis()
-              toast('فایل تحلیل دانلود شد')
-            }}
-          >
-            <Download size={18} /> ساخت فایل تحلیل
-          </Button>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            {canShareFiles() && (
+              <Button onClick={() => exportForAnalysis(true)}>
+                <Send size={18} /> ارسال
+              </Button>
+            )}
+            <Button
+              variant="soft"
+              className={canShareFiles() ? '' : 'col-span-2'}
+              onClick={async () => {
+                await exportForAnalysis()
+                toast('فایل تحلیل دانلود شد')
+              }}
+            >
+              <Download size={18} /> دانلود
+            </Button>
+          </div>
         </Card>
 
         <Card title="منطقهٔ خطر">

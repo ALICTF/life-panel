@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Bar, Line } from 'react-chartjs-2'
-import { Activity, Settings2 } from 'lucide-react'
+import { Activity, FileText, Settings2 } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { BodyCard } from './body'
 import { db, getSetting, setSetting } from '../db/db'
 import { addDaysKey, diffDays, jDayMonth, jLong, todayKey, rangeKeys } from '../lib/date'
 import { fa, num } from '../lib/format'
@@ -24,6 +26,7 @@ function bmiLabel(b: number) {
 export default function Health() {
   const [range, setRange] = useState<Range>('30')
   const [profileOpen, setProfileOpen] = useState(false)
+  const nav = useNavigate()
   const all = useLiveQuery(() => db.health.orderBy('date').toArray(), []) || []
   const profile = useLiveQuery(async () => ({
     height: await getSetting<number | undefined>('height', undefined),
@@ -88,9 +91,14 @@ export default function Health() {
         sub="وزن، PAI و حال روزانه"
         back
         action={
+          <div className="flex gap-2">
+          <button className="press flex h-10 items-center gap-1.5 rounded-full bg-surface-2 px-3 text-sm font-semibold" onClick={() => nav('/report')} aria-label="گزارش برای پزشک">
+            <FileText size={17} /> گزارش پزشک
+          </button>
           <button className="press grid size-10 place-items-center rounded-full bg-surface-2" onClick={() => setProfileOpen(true)} aria-label="تنظیمات سلامت">
             <Settings2 size={19} />
           </button>
+          </div>
         }
       />
       <div ref={ref} className="space-y-3">
@@ -187,6 +195,8 @@ export default function Health() {
         )}
 
         <ActivityCard keys={data.keys} labels={labels} />
+
+        <BodyCard />
 
         <Card title="چک‌این امروز">
           <CheckIn />
