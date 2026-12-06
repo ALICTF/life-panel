@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { useLocation } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Check, Coffee, Square, Timer } from 'lucide-react'
 import { db, logEvent } from '../db/db'
@@ -194,10 +195,12 @@ const fmt = (ms: number) => {
 }
 
 function FocusPill({ run, remaining, onOpen }: { run: Run; remaining: number; onOpen: () => void }) {
+  // در تب «برنامه» کادر نوشتن پایین صفحه است؛ دکمه بالاتر می‌رود
+  const onPlan = useLocation().pathname === '/calendar'
   return createPortal(
     <button
       onClick={onOpen}
-      className="press fixed right-4 bottom-[calc(84px+env(safe-area-inset-bottom))] z-30 flex items-center gap-2 rounded-full py-2 ps-3 pe-4 text-sm font-bold text-white shadow-lg"
+      className={`press fixed right-4 ${onPlan ? 'bottom-[calc(190px+env(safe-area-inset-bottom))]' : 'bottom-[calc(84px+env(safe-area-inset-bottom))]'} z-30 flex items-center gap-2 rounded-full py-2 ps-3 pe-4 text-sm font-bold text-white shadow-lg`}
       style={{ background: run.phase === 'break' ? 'var(--good)' : '#4f46e5' }}
     >
       {run.phase === 'break' ? <Coffee size={16} /> : <Timer size={16} />}

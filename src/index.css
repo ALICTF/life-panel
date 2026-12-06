@@ -300,3 +300,6 @@ textarea::placeholder {
   .card { box-shadow: none !important; border: 1px solid #ddd; break-inside: avoid; }
   .text-muted { color: #555 !important; }
 }
+
+/* کارت «نیاز به توجه» فقط وقتی چیزی برای اصلاح هست */
+.attn:not(:has(.attn-item)) { display: none; }

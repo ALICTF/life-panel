@@ -211,7 +211,7 @@ function GoalWizard({ goal, ctx, onClose }: { goal: Goal | null; ctx: GoalCtx; o
           )}
           {step < STEPS.length - 1 ? (
             <>
-              {g.title.trim() && step > 0 && (
+              {g.title.trim() && (
                 <Button variant="ghost" onClick={save}>
                   ذخیره
                 </Button>

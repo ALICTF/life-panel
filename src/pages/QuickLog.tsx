@@ -12,6 +12,7 @@ import { Button, Chip, Label, Ring, Segmented } from '../ui/kit'
 import { Sheet } from '../ui/Sheet'
 import { toast } from '../ui/Toast'
 import { saveHealth } from './health-shared'
+import { useLogDate } from '../lib/logdate'
 import { useFocus } from './Focus'
 
 export const MEALS: { type: MealType; label: string; icon: string }[] = [
@@ -26,7 +27,7 @@ const INTENSITY = { 1: 'سبک', 2: 'متوسط', 3: 'شدید' } as const
 
 /** ردیف ثبت سریع بالای صفحهٔ امروز */
 export function QuickBar() {
-  const today = todayKey()
+  const today = useLogDate()
   const [open, setOpen] = useState<'meal' | 'water' | 'med' | 'workout' | null>(null)
   // لمس دکمهٔ نوتیفیکیشن: مستقیم همان برگهٔ ثبت باز می‌شود
   const [params, setParams] = useSearchParams()
@@ -46,11 +47,11 @@ export function QuickBar() {
 
   const addWater = async (d: number) => {
     const next = Math.max(0, water + d)
-    await saveHealth({ water: next })
+    await saveHealth({ water: next }, today)
     if (d > 0) {
       pop(waterBtn.current)
       haptic()
-      toast(`${fa(next)} از ${fa(waterGoal)} لیوان آب`, { label: 'برگرداندن', run: () => saveHealth({ water: water }) })
+      toast(`${fa(next)} از ${fa(waterGoal)} لیوان آب`, { label: 'برگرداندن', run: () => saveHealth({ water: water }, today) })
     }
   }
 
@@ -119,7 +120,7 @@ export function QuickBar() {
 /* ───────────── وعده‌ها ───────────── */
 
 function MealSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const today = todayKey()
+  const today = useLogDate()
   const [note, setNote] = useState('')
   const [carbs, setCarbs] = useState(false)
   const [ago, setAgo] = useState(0) // دقیقه قبل؛ برای ثبت دیرهنگام
@@ -130,7 +131,7 @@ function MealSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
 
   const log = async (type: MealType) => {
     const time = custom || fromMin(Math.max(0, toMin(nowTime()) - ago))
-    const at = Date.now() - (toMin(nowTime()) - toMin(time)) * 60000
+    const at = new Date(`${today}T${time}:00`).getTime()
     await db.meals.add({ date: today, type, time, at, note: note.trim() || undefined, carbs: carbs || undefined })
     haptic()
     setNote('')
@@ -141,7 +142,7 @@ function MealSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
     if (type === 'snack') {
       const h = (await db.habits.where('status').equals('active').toArray()).find((x) => x.type === 'bad' && /ریزه|میان/.test(x.name))
       if (h && !(await db.habitLogs.get([h.id!, today]))) {
-        await toggleHabit(h)
+        await toggleHabit(h, undefined, today)
         toast(`میان‌وعده ثبت شد و «${h.name.slice(0, 20)}» هم تیک خورد`)
         return
       }
@@ -250,7 +251,7 @@ function WaterSheet({ open, onClose, water, goal, add }: { open: boolean; onClos
 /* ───────────── دارو ───────────── */
 
 function MedSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const today = todayKey()
+  const today = useLogDate()
   const meds = useLiveQuery(() => db.meds.orderBy('order').filter((m) => m.active).toArray(), []) || []
   const logs = useLiveQuery(() => db.medLogs.where('date').equals(today).toArray(), [today]) || []
   const [edit, setEdit] = useState<Med | null>(null)
@@ -259,7 +260,7 @@ function MedSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [askFor, setAskFor] = useState<{ m: Med; dose: number } | null>(null)
   const [askTime, setAskTime] = useState('')
   const record = async (m: Med, dose: number, time?: string) => {
-    const at = time ? Date.now() - (toMin(nowTime()) - toMin(time)) * 60000 : Date.now()
+    const at = time ? new Date(`${today}T${time}:00`).getTime() : Date.now()
     await db.medLogs.add({ medId: m.id!, date: today, dose, at })
     await logEvent('med_taken', m.id, { planned: m.times[dose], hour: new Date(at).getHours(), late: !!time })
     haptic()
@@ -268,7 +269,8 @@ function MedSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
     const ex = logs.find((l) => l.medId === m.id && l.dose === dose)
     if (ex) return db.medLogs.delete(ex.id!)
     // اگر بیش از یک ساعت از ساعت برنامه گذشته، می‌پرسیم کی خوردی
-    if (now > toMin(m.times[dose]) + 60) {
+    // برای دیروز یا بیش از یک ساعت بعد از نوبت، ساعت واقعی را می‌پرسیم
+    if (today !== todayKey() || now > toMin(m.times[dose]) + 60) {
       setAskTime(m.times[dose])
       setAskFor({ m, dose })
       return
@@ -400,7 +402,7 @@ function MedEdit({ m, onClose }: { m: Med | null; onClose: () => void }) {
 /* ───────────── ورزش ───────────── */
 
 function WorkoutSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const today = todayKey()
+  const today = useLogDate()
   const [w, setW] = useState<Omit<Workout, 'at' | 'date'>>({ type: WORKOUTS[0], minutes: 30, intensity: 2 })
   const list = useLiveQuery(() => db.workouts.where('date').equals(today).toArray(), [today]) || []
   const week = useLiveQuery(async () => {

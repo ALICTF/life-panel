@@ -99,9 +99,9 @@ function PlanList_({ onCalendar, review, setReview }: { onCalendar: () => void; 
 
   const move = async (t: Task) => {
     const to = addDaysKey(t.date, 1)
-    await moveTask(t, to)
+    const r = await moveTask(t, to)
     haptic(12)
-    toast(`رفت برای ${relDay(to)}`, { label: 'برگرداندن', run: () => db.tasks.update(t.id!, { date: t.date, postponed: t.postponed }).then(() => undefined) })
+    toast(r === 'skipped' ? 'امروزِ این کار تکراری رد شد' : `رفت برای ${relDay(to)}`, { label: 'برگرداندن', run: () => db.tasks.update(t.id!, { date: t.date, postponed: t.postponed, status: 'todo' }).then(() => undefined) })
   }
   const complete = async (t: Task) => {
     await setTaskDone(t, true)
@@ -402,7 +402,7 @@ function Row({ t, cats, nowMin, onOpen, onDone, onMove }: { t: Task; cats: Map<n
               </>
             ) : (
               <>
-                فردا <ArrowLeft size={18} />
+                {t.recurId ? 'رد امروز' : 'فردا'} <ArrowLeft size={18} />
               </>
             )}
           </span>

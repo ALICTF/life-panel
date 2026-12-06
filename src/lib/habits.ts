@@ -78,8 +78,8 @@ export function habitStats(h: Habit, logs: HabitLog[], today = todayKey()): Habi
   }
 }
 
-export async function toggleHabit(h: Habit, trigger?: string) {
-  const k = todayKey()
+export async function toggleHabit(h: Habit, trigger?: string, date = todayKey()) {
+  const k = date
   const key: [number, string] = [h.id!, k]
   const ex = await db.habitLogs.get(key)
   if (ex) {
@@ -115,7 +115,8 @@ export async function archiveHabit(h: Habit, early = false) {
 export async function autoArchiveHabits() {
   const today = todayKey()
   const active = await db.habits.where('status').equals('active').toArray()
-  for (const h of active) if (habitEnd(h) < today) await archiveHabit(h)
+  // دورهٔ تمام‌شده اول از کاربر پرسیده می‌شود (کارت «ادامه بدهم؟»)؛ بعد از ۷ روز بی‌جوابی بایگانی می‌شود
+  for (const h of active) if (habitEnd(h) < addDaysKey(today, -7)) await archiveHabit(h)
 }
 
 export const TRIGGERS = ['استرس', 'خستگی', 'بی‌حوصلگی', 'جمع دوستانه', 'تنهایی', 'گرسنگی', 'سایر']

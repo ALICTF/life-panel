@@ -191,6 +191,7 @@ export interface DebtPayment {
   amount: number
   date: string
   accountId?: number
+  noTx?: boolean // پرداخت از جایی خارج از حساب‌های برنامه (یا بخشیده شد)
 }
 
 export interface Debt {

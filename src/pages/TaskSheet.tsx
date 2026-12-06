@@ -20,6 +20,7 @@ export function TaskSheet({ task, onClose }: { task: Task | null; onClose: () =>
   const [weekdays, setWeekdays] = useState<number[]>([])
   const [applyAll, setApplyAll] = useState(false)
   const [sub, setSub] = useState('')
+  const [more, setMore] = useState(false)
   const focus = useFocus()
   const cats = useLiveQuery(() => db.categories.where('kind').equals('task').sortBy('order'), []) || []
   const goals = useLiveQuery(() => db.goals.where('status').equals('active').toArray(), []) || []
@@ -34,6 +35,8 @@ export function TaskSheet({ task, onClose }: { task: Task | null; onClose: () =>
     setWeekdays([weekIndex(task.date)])
     setApplyAll(false)
     setSub('')
+    // فرم کوتاه: جزئیات فقط اگر قبلاً پر شده‌اند باز است
+    setMore(!!(task.id && (task.categoryId || task.notes || task.subtasks.length || task.goalId || task.recurId || task.priority !== 2)))
   }
 
   const cur = t || task
@@ -149,6 +152,12 @@ export function TaskSheet({ task, onClose }: { task: Task | null; onClose: () =>
         </div>
       )}
 
+      {!more ? (
+        <button className="press mt-4 w-full rounded-2xl border border-dashed border-line py-2.5 text-sm font-semibold text-muted" onClick={() => setMore(true)}>
+          جزئیات بیشتر (دسته، اولویت، تکرار، زیرکار، هدف، توضیح)
+        </button>
+      ) : (
+        <>
       <Label>دسته</Label>
       <div className="no-scrollbar -mx-5 flex gap-2 overflow-x-auto px-5">
         <Chip active={!cur.categoryId} onClick={() => set({ categoryId: undefined })}>بدون دسته</Chip>
@@ -255,6 +264,8 @@ export function TaskSheet({ task, onClose }: { task: Task | null; onClose: () =>
 
       <Label>توضیح</Label>
       <textarea className="field min-h-20 text-sm leading-7" placeholder="اختیاری" value={cur.notes || ''} onChange={(e) => set({ notes: e.target.value })} />
+        </>
+      )}
 
       {!isNew && (
         <div className="mt-5 grid grid-cols-2 gap-2">

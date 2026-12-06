@@ -27,6 +27,7 @@ export function TxSheet({ tx, onClose }: { tx: Transaction | null; onClose: () =
   const [src, setSrc] = useState<Transaction | null>(null)
   const [repeat, setRepeat] = useState(false)
   const [sms, setSms] = useState(false)
+  const [more, setMore] = useState(false)
   const accounts = useLiveQuery(() => db.accounts.orderBy('order').filter((a) => !a.archived).toArray(), []) || []
   const cats = useLiveQuery(() => db.categories.orderBy('order').toArray(), []) || []
   const usage = useLiveQuery(async () => {
@@ -40,6 +41,7 @@ export function TxSheet({ tx, onClose }: { tx: Transaction | null; onClose: () =
     setSrc(tx)
     setT({ ...tx, accountId: tx.accountId || usage?.lastAccount || accounts[0]?.id || 0 })
     setRepeat(false)
+    setMore(!!tx.id)
   }
   const cur = t
   if (!cur) return null
@@ -172,6 +174,12 @@ export function TxSheet({ tx, onClose }: { tx: Transaction | null; onClose: () =
         )
       )}
 
+      {!more ? (
+        <button className="press mt-4 w-full rounded-2xl border border-dashed border-line py-2.5 text-sm font-semibold text-muted" onClick={() => setMore(true)}>
+          جزئیات بیشتر (تاریخ، توضیح، ضروری/هیجانی، تکرار)
+        </button>
+      ) : (
+        <>
       <Label>تاریخ و ساعت</Label>
       <div className="flex gap-2">
         <div className="flex-1">
@@ -202,6 +210,8 @@ export function TxSheet({ tx, onClose }: { tx: Transaction | null; onClose: () =
         <div className="mt-3">
           <Toggle checked={repeat} onChange={setRepeat} label={<span>تکرار ماهانه <span className="text-xs text-muted">(هر ماه روز {fa(jDay(cur.date))})</span></span>} />
         </div>
+      )}
+        </>
       )}
 
       {!isNew && (

@@ -24,13 +24,15 @@ import { AllowanceCard } from './money-plan'
 import { GoalCard, useGoalCtx } from './Goals'
 import { periodOf } from './Reviews'
 import { QuickBar } from './QuickLog'
-import { InsightCard, NotifyPrompt, RiskCard } from './cards'
+import { LogDateProvider } from '../lib/logdate'
+import { HabitEndCard, InsightCard, NotifyPrompt, RiskCard } from './cards'
 import { TodayLearn } from './Learn'
 
 export default function Today() {
   const today = todayKey()
   const nav = useNavigate()
   const [task, setTask] = useState<Task | null>(null)
+  const [yday, setYday] = useState(false)
   const [tx, setTx] = useState<Transaction | null>(null)
   const cats = useTaskCats()
   const tasks = useLiveQuery(() => db.tasks.where('date').equals(today).toArray(), [today]) || []
@@ -70,34 +72,64 @@ export default function Today() {
   const mustDone = starred.filter((t) => t.status === 'done').length + (plan?.musts.filter((m) => m.done).length || 0)
   const goodHabits = habits.filter((h) => h.type === 'good')
   const badHabits = habits.filter((h) => h.type === 'bad')
+  const logDay = yday ? addDaysKey(today, -1) : today
+
+  const reminders = [
+    showPlanTomorrow && { key: 'plan', icon: <ClipboardList size={17} />, text: 'فردا هنوز چیده نشده', action: 'بچینیم', run: () => nav('/planner?review=1') },
+    isFriday && !weekReview && { key: 'review', icon: <NotebookPen size={17} />, text: 'مرور هفته آماده است', action: 'شروع', run: () => nav('/reviews') },
+    needBackup && {
+      key: 'backup',
+      icon: <HardDriveDownload size={17} />,
+      text: 'یک هفته است پشتیبان نگرفته‌ای',
+      action: 'پشتیبان',
+      run: async () => {
+        const r = await exportBackup(true)
+        if (r === 'downloaded') toast('فایل پشتیبان ذخیره شد')
+      },
+    },
+  ].filter(Boolean) as { key: string; icon: React.ReactNode; text: string; action: string; run: () => void }[]
 
   return (
+    <LogDateProvider value={logDay}>
     <div>
       <header className="pt-[calc(env(safe-area-inset-top)+16px)] pb-3">
-        <p className="deco text-sm text-muted">{greeting()}</p>
-        <h1 className="text-[26px] leading-tight font-extrabold tracking-tight">{jLong(today)}</h1>
-        {hol && <p className="mt-1 text-sm font-medium text-bad">تعطیل رسمی: {hol}</p>}
+        <div className="flex items-start gap-2">
+          <div className="min-w-0 flex-1">
+            <p className="deco text-sm text-muted">{greeting()}</p>
+            <h1 className="text-[26px] leading-tight font-extrabold tracking-tight">{jLong(today)}</h1>
+            {hol && <p className="mt-1 text-sm font-medium text-bad">تعطیل رسمی: {hol}</p>}
+          </div>
+          {/* ثبت برای دیروز، اگر یادت رفته بود */}
+          <div className="mt-1 flex shrink-0 rounded-full bg-surface-2 p-0.5 text-xs font-semibold">
+            {[false, true].map((y) => (
+              <button key={String(y)} className={`press rounded-full px-2.5 py-1.5 ${yday === y ? 'bg-surface shadow-sm' : 'text-muted'}`} onClick={() => setYday(y)}>
+                {y ? 'دیروز' : 'امروز'}
+              </button>
+            ))}
+          </div>
+        </div>
       </header>
 
+      {yday && (
+        <p className="mb-3 rounded-2xl bg-warn-soft px-4 py-2.5 text-sm leading-6">
+          در حال ثبت برای <b>دیروز</b>: وزن، حال، عادت‌ها، دارو، وعده و آب. کارت‌های دیگر برای امروزند.
+        </p>
+      )}
+
       <div ref={ref} className="space-y-3">
-        {/* خلاصهٔ روز */}
-        <div className="card flex items-center justify-around p-4">
-          <SummaryRing label="تسک‌ها" value={sorted.length ? doneCount / sorted.length : 0} text={`${fa(doneCount)}/${fa(sorted.length)}`} />
-          <SummaryRing label="عادت‌ها" value={habits.length ? habitDone / habits.length : 0} text={`${fa(habitDone)}/${fa(habits.length)}`} color="var(--good)" />
-          <SummaryRing label="بایدها" value={mustTotal ? mustDone / mustTotal : 0} text={mustTotal ? `${fa(mustDone)}/${fa(mustTotal)}` : '—'} color="var(--warn)" />
-        </div>
+        {!yday && (
+          <div className="card flex items-center justify-around p-4">
+            <SummaryRing label="تسک‌ها" value={sorted.length ? doneCount / sorted.length : 0} text={`${fa(doneCount)}/${fa(sorted.length)}`} />
+            <SummaryRing label="عادت‌ها" value={habits.length ? habitDone / habits.length : 0} text={`${fa(habitDone)}/${fa(habits.length)}`} color="var(--good)" />
+            <SummaryRing label="بایدها" value={mustTotal ? mustDone / mustTotal : 0} text={mustTotal ? `${fa(mustDone)}/${fa(mustTotal)}` : '—'} color="var(--warn)" />
+          </div>
+        )}
 
-        <NotifyPrompt />
-        <RiskCard />
-
-        {/* ثبت سریع */}
-        <div>
-          <QuickBar />
-        </div>
-
-        {/* یادآوری‌های داخلی */}
-        <InsightCard />
-
+        {!yday && (
+          <>
+            <NotifyPrompt />
+            <HabitEndCard />
+            <RiskCard />
         {dueGoals.map((g) => {
           const reached = clamp01(goalProgress(g, ctx)) >= 1
           const close = async (status: Goal['status']) => {
@@ -140,34 +172,29 @@ export default function Today() {
           )
         })}
 
-        {showPlanTomorrow && (
-          <Reminder icon={<ClipboardList size={18} />} text="پلنر فردا را هنوز پر نکرده‌ای." action="پر کردن" onClick={() => nav('/planner?review=1')} />
-        )}
-        {isFriday && !weekReview && (
-          <Reminder icon={<NotebookPen size={18} />} text={`مرور ${periodOf('week').label} آماده است.`} action="شروع" onClick={() => nav('/reviews')} />
-        )}
-        {needBackup && (
-          <Reminder
-            icon={<HardDriveDownload size={18} />}
-            text="بیش از یک هفته است پشتیبان نگرفته‌ای."
-            action="پشتیبان"
-            onClick={async () => {
-              const r = await exportBackup(true)
-              if (r === 'downloaded') toast('فایل پشتیبان ذخیره شد')
-            }}
-          />
+            {reminders.length > 0 && (
+              <section className="card divide-y divide-line px-4 py-1">
+                {reminders.map((r) => (
+                  <div key={r.key} className="flex items-center gap-3 py-2.5">
+                    <span className="text-warn">{r.icon}</span>
+                    <span className="flex-1 text-sm">{r.text}</span>
+                    <button className="press rounded-xl bg-surface-2 px-3 py-1.5 text-sm font-bold" onClick={r.run}>
+                      {r.action}
+                    </button>
+                  </div>
+                ))}
+              </section>
+            )}
+          </>
         )}
 
-        {/* سلامت */}
-        <Card title="سلامت امروز" action={<MoreLink to="/health" />}>
-          <HealthQuick />
-          <div className="mt-4 border-t border-line pt-3">
-            <CheckIn />
-          </div>
-        </Card>
+        {/* ثبت سریع */}
+        <div>
+          <QuickBar />
+        </div>
 
         {/* عادت‌ها */}
-        <Card title="عادت‌های امروز" action={<MoreLink to="/habits" />}>
+        <Card title={yday ? "عادت‌های دیروز" : "عادت‌های امروز"} action={<MoreLink to="/habits" />}>
           {habits.length === 0 ? (
             <EmptyLine text="هنوز عادتی تعریف نکرده‌ای." to="/habits" action="افزودن عادت" />
           ) : (
@@ -191,6 +218,16 @@ export default function Today() {
           )}
         </Card>
 
+        {/* سلامت */}
+        <Card title={yday ? 'سلامت دیروز' : 'سلامت امروز'} action={<MoreLink to="/health" />}>
+          <HealthQuick />
+          <div className="mt-4 border-t border-line pt-3">
+            <CheckIn />
+          </div>
+        </Card>
+
+        {!yday && (
+          <>
         {/* برنامهٔ امروز: خلاصه؛ کار اصلی در تب «برنامه» */}
         <Card title="برنامهٔ امروز" action={<MoreLink to="/calendar" />}>
           {sorted.length === 0 ? (
@@ -214,9 +251,7 @@ export default function Today() {
           )}
         </Card>
 
-        <TodayLearn />
-
-
+            <TodayLearn />
 
         {/* مالی */}
         <Card title="مالی" action={<MoreLink to="/money" />}>
@@ -243,7 +278,10 @@ export default function Today() {
           )}
         </Card>
 
+            <InsightCard />
+
         {/* اهداف */}
+        {weekGoals.length > 0 && (
         <Card title="اهداف جاری" action={<MoreLink to="/goals" />}>
           {weekGoals.length === 0 ? (
             <EmptyLine text="هدف هفتگی یا ماهانه‌ای نداری." to="/goals" action="تعیین هدف" />
@@ -255,11 +293,15 @@ export default function Today() {
             </div>
           )}
         </Card>
+        )}
+          </>
+        )}
       </div>
 
       <TaskSheet task={task} onClose={() => setTask(null)} />
       <TxSheet tx={tx} onClose={() => setTx(null)} />
     </div>
+    </LogDateProvider>
   )
 }
 

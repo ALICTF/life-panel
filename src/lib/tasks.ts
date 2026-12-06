@@ -58,6 +58,12 @@ export async function setTaskDone(t: Task, done: boolean) {
 }
 
 export async function moveTask(t: Task, date: string) {
+  // تسک تکراری فردا نسخهٔ خودش را دارد؛ «فردا» یعنی امروزش رد شود، نه اینکه تکراری شود
+  if (t.recurId && date > t.date) {
+    await db.tasks.update(t.id!, { status: 'dropped' })
+    await logEvent('recur_skipped', t.id, { date: t.date })
+    return 'skipped' as const
+  }
   const postponed = date > t.date ? t.postponed + 1 : t.postponed
   await db.tasks.update(t.id!, { date, postponed })
   if (date > t.date) await logEvent('task_postponed', t.id, { from: t.date, to: date })

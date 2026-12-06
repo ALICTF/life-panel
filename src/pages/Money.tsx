@@ -97,9 +97,11 @@ export default function Money() {
       </div>
 
       <AllowanceCard />
-      <ArchivedFix m={m} />
-      <UncatFix />
-      <LoanFix m={m} />
+      <Attention>
+        <ArchivedFix m={m} />
+        <UncatFix />
+        <LoanFix m={m} />
+      </Attention>
 
       {tab === 'tx' && <TxList txs={monthTx} m={m} onOpen={setTx} />}
       {tab === 'accounts' && <Accounts m={m} />}
@@ -116,6 +118,21 @@ export default function Money() {
 
 type M = ReturnType<typeof useMoney>
 
+/** کارت‌های اصلاحی در یک جا؛ اگر چیزی نباشد اصلاً دیده نمی‌شود */
+function Attention({ children }: { children: React.ReactNode }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <section className="attn mb-3">
+      <button className="press flex w-full items-center gap-2 rounded-2xl bg-warn-soft px-4 py-3 text-start" onClick={() => setOpen(!open)}>
+        <span className="text-warn">⚠️</span>
+        <span className="flex-1 text-sm font-bold">نیاز به توجه</span>
+        <span className="text-xs text-muted">{open ? 'بستن' : 'دیدن و اصلاح'}</span>
+      </button>
+      <div className={open ? 'mt-2' : 'hidden'}>{children}</div>
+    </section>
+  )
+}
+
 /** حساب بایگانی‌شده‌ای که هنوز موجودی دارد: جمع موجودی و گزارش‌ها را به هم می‌ریزد */
 function ArchivedFix({ m }: { m: M }) {
   const [pick, setPick] = useState<number | null>(null)
@@ -127,7 +144,7 @@ function ArchivedFix({ m }: { m: M }) {
       {items.map((a) => {
         const b = m.bal.get(a.id!) ?? 0
         return (
-          <div key={a.id} className="mb-3 rounded-2xl bg-warn-soft p-4 text-sm leading-7">
+          <div key={a.id} className="attn-item mb-3 rounded-2xl bg-warn-soft p-4 text-sm leading-7">
             <p>
               حساب «{a.name}» بایگانی شده ولی <b className="tnum">{b < 0 ? 'منفی ' : ''}{toman(b)}</b> موجودی رویش حساب می‌شود. این پول واقعاً کجاست؟
             </p>
@@ -181,6 +198,7 @@ interface LoanIssue {
   key: string
   text: string
   action: string
+  alt?: { label: string; fix: () => Promise<unknown> }
   fix: () => Promise<unknown>
 }
 
@@ -214,6 +232,22 @@ function LoanFix({ m }: { m: M }) {
     for (const p of d.payments) {
       const payTx = m.txs.find((x) => x.type === 'debt' && x.debtId === d.id && Math.abs(x.amount) === p.amount && (borrowed ? x.amount < 0 : x.amount > 0) && near(x.date, p.date))
       const dup = m.txs.find((x) => x.type === (borrowed ? 'expense' : 'income') && !x.debtId && !used.has(x.id!) && x.amount === p.amount && near(x.date, p.date))
+      // ۳) پرداختی که از هیچ حسابی کم نشده
+      if (!dup && !payTx && !p.noTx) {
+        const acc = m.accounts.find((a) => a.id === p.accountId && !a.archived) || m.accounts.find((a) => !a.archived && a.kind !== 'cash') || m.accounts.find((a) => !a.archived)
+        issues.push({
+          key: `n${p.id}`,
+          text: `${borrowed ? 'پرداخت بدهی به' : 'دریافت طلب از'} ${d.person} (${shortMoney(p.amount)}، ${jDayMonth(p.date)}) ثبت شده ولی از هیچ حسابی ${borrowed ? 'کم' : 'اضافه'} نشده.`,
+          action: acc ? `ثبت در «${acc.name}»` : 'از جای دیگر بود',
+          alt: { label: 'از جای دیگر بود', fix: () => db.debts.update(d.id!, { payments: d.payments.map((x) => (x.id === p.id ? { ...x, noTx: true } : x)) }) },
+          fix: async () => {
+            if (!acc) return db.debts.update(d.id!, { payments: d.payments.map((x) => (x.id === p.id ? { ...x, noTx: true } : x)) })
+            await db.transactions.add({ type: 'debt', amount: borrowed ? -p.amount : p.amount, accountId: acc.id!, date: p.date, time: '12:00', tags: [], debtId: d.id, note: `${borrowed ? 'پرداخت بدهی به' : 'دریافت طلب از'} ${d.person}`, createdAt: Date.now() })
+            await db.debts.update(d.id!, { payments: d.payments.map((x) => (x.id === p.id ? { ...x, accountId: acc.id } : x)) })
+          },
+        })
+        continue
+      }
       if (!dup) continue
       used.add(dup.id!)
       if (payTx) {
@@ -238,26 +272,39 @@ function LoanFix({ m }: { m: M }) {
   }
   if (!issues.length) return null
   return (
-    <div className="mb-3 rounded-2xl bg-warn-soft p-4">
-      <p className="text-sm font-bold">ثبت‌های تکراری طلب و بدهی</p>
+    <div className="attn-item mb-3 rounded-2xl bg-warn-soft p-4">
+      <p className="text-sm font-bold">ناهماهنگی در طلب و بدهی</p>
       <p className="mt-1 text-xs leading-6 text-muted">این موارد گزارش درآمد و خرج را اشتباه نشان می‌دهند. اگر قبلاً اختلاف موجودی را با «تطبیق» جبران کرده‌ای، بعد از اصلاح یک بار دیگر موجودی را با پیامک یا کارت تطبیق بده.</p>
       <div className="mt-2 divide-y divide-warn/20 text-sm">
         {issues.map((i) => (
           <div key={i.key} className="flex items-center justify-between gap-3 py-2.5">
             <span className="min-w-0 leading-6">{i.text}</span>
-            <button
-              className="press shrink-0 rounded-xl bg-surface px-3 py-1.5 text-xs font-bold"
-              onClick={async () => {
-                await i.fix()
-                toast('اصلاح شد')
-              }}
-            >
-              {i.action}
-            </button>
+            <span className="flex shrink-0 flex-col gap-1">
+              <button
+                className="press rounded-xl bg-surface px-3 py-1.5 text-xs font-bold"
+                onClick={async () => {
+                  await i.fix()
+                  toast('اصلاح شد')
+                }}
+              >
+                {i.action}
+              </button>
+              {i.alt && (
+                <button
+                  className="press px-2 text-[11px] text-muted"
+                  onClick={async () => {
+                    await i.alt!.fix()
+                    toast('ثبت شد')
+                  }}
+                >
+                  {i.alt.label}
+                </button>
+              )}
+            </span>
           </div>
         ))}
       </div>
-      {issues.length > 1 && (
+      {issues.length > 1 && !issues.some((i) => i.alt) && (
         <Button
           variant="soft"
           block
@@ -717,9 +764,20 @@ function Debts({ m }: { m: M }) {
 function DebtSheet({ d, m, onClose }: { d: Debt | null; m: M; onClose: () => void }) {
   const [cur, setCur] = useState<Debt | null>(null)
   const [src, setSrc] = useState<Debt | null>(null)
+  const [settle, setSettle] = useState(false)
   if (d && d !== src) {
     setSrc(d)
     setCur(d)
+    setSettle(false)
+  }
+  const settleWith = async (accountId?: number) => {
+    if (!cur) return
+    const amount = debtRemaining(cur)
+    await db.debts.update(cur.id!, { status: 'closed', payments: [...cur.payments, { id: uid(), amount, date: todayKey(), accountId, noTx: accountId === undefined || undefined }] })
+    if (accountId)
+      await db.transactions.add({ type: 'debt', amount: cur.dir === 'borrowed' ? -amount : amount, accountId, date: todayKey(), time: nowTime(), tags: [], debtId: cur.id, note: `${cur.dir === 'borrowed' ? 'پرداخت بدهی به' : 'دریافت طلب از'} ${cur.person}`, createdAt: Date.now() })
+    toast('تسویه شد')
+    onClose()
   }
   if (!cur) return null
   const set = (p: Partial<Debt>) => setCur({ ...cur, ...p })
@@ -790,11 +848,26 @@ function DebtSheet({ d, m, onClose }: { d: Debt | null; m: M; onClose: () => voi
           </div>
         </>
       )}
+      {settle && (
+        <div className="mt-5 rounded-2xl bg-surface-2 p-3 text-sm">
+          <p className="mb-2 leading-7">ماندهٔ <b className="tnum">{toman(debtRemaining(cur))}</b> از کدام حساب {cur.dir === 'borrowed' ? 'پرداخت شد' : 'دریافت شد'}؟</p>
+          <div className="flex flex-wrap gap-2">
+            {m.accounts.filter((a) => !a.archived).map((a) => (
+              <Chip key={a.id} color={a.color} onClick={() => settleWith(a.id)}>
+                {a.name}
+              </Chip>
+            ))}
+            <Chip onClick={() => settleWith(undefined)}>{cur.dir === 'borrowed' ? 'جای دیگر / بخشیده شد' : 'جای دیگر / بخشیدم'}</Chip>
+          </div>
+        </div>
+      )}
       {!isNew && (
         <div className="mt-5 grid grid-cols-2 gap-2">
           <Button
             variant="soft"
             onClick={async () => {
+              // بستن بدهی با مانده: اول می‌پرسیم از کدام حساب پرداخت شد
+              if (cur.status === 'open' && debtRemaining(cur) > 0) return setSettle(true)
               await db.debts.update(cur.id!, { status: cur.status === 'open' ? 'closed' : 'open' })
               onClose()
             }}

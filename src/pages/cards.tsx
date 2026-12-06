@@ -5,8 +5,9 @@ import { enableSmart } from '../lib/reminders'
 import { db, getSetting, logEvent, setSetting } from '../db/db'
 import type { Habit } from '../db/types'
 import { weeklyInsights, type Insight } from '../lib/insights'
-import { todayKey, weekStart } from '../lib/date'
-import { fa } from '../lib/format'
+import { addDaysKey, todayKey, weekStart } from '../lib/date'
+import { archiveHabit, habitEnd, habitStats } from '../lib/habits'
+import { fa, pct } from '../lib/format'
 import { haptic } from '../lib/anim'
 import { riskHabits } from '../lib/risk'
 import { toast } from '../ui/Toast'
@@ -117,5 +118,47 @@ export function NotifyPrompt() {
         </button>
       </div>
     </section>
+  )
+}
+
+/** دورهٔ عادتی که تمام شده: ادامه یا بایگانی */
+export function HabitEndCard() {
+  const today = todayKey()
+  const data = useLiveQuery(async () => {
+    const hs = (await db.habits.where('status').equals('active').toArray()).filter((h) => habitEnd(h) < today)
+    const logs = await db.habitLogs.toArray()
+    return hs.map((h) => ({ h, s: habitStats(h, logs, addDaysKey(habitEnd(h), 1)) }))
+  }, [today])
+  if (!data?.length) return null
+  return (
+    <>
+      {data.map(({ h, s }) => (
+        <section key={h.id} className="rounded-2xl bg-good-soft p-4">
+          <p className="text-sm leading-7">
+            🎉 دورهٔ {fa(h.days)} روزهٔ «<b>{h.name}</b>» تمام شد: <b className="tnum">{pct(s.rate)}</b> موفق، بهترین رشته {fa(s.best)} روز.
+          </p>
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            <button
+              className="press rounded-xl bg-surface py-2 text-sm font-bold"
+              onClick={async () => {
+                await db.habits.update(h.id!, { days: h.days + 30 })
+                toast('۳۰ روز دیگر ادامه می‌دهیم 💪')
+              }}
+            >
+              ۳۰ روز دیگر ادامه بده
+            </button>
+            <button
+              className="press rounded-xl bg-surface py-2 text-sm"
+              onClick={async () => {
+                await archiveHabit(h)
+                toast('به بایگانی رفت')
+              }}
+            >
+              تمام؛ بایگانی کن
+            </button>
+          </div>
+        </section>
+      ))}
+    </>
   )
 }

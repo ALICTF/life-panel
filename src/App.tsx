@@ -3,6 +3,7 @@ import { HashRouter, Navigate, NavLink, Route, Routes, useLocation } from 'react
 import { CalendarDays, CheckCircle2, Home, LayoutGrid, Wallet } from 'lucide-react'
 import { Toaster } from './ui/Toast'
 import { runAutomation } from './lib/automation'
+import { todayKey } from './lib/date'
 import { useTheme } from './lib/theme'
 import { FocusProvider } from './pages/Focus'
 
@@ -73,8 +74,27 @@ function TabBar() {
 export default function App() {
   useTheme()
   const [ready, setReady] = useState(false)
+  // بعد از نیمه‌شب «امروز» عوض می‌شود: صفحه‌ها از نو ساخته می‌شوند
+  const [day, setDay] = useState(todayKey())
+  useEffect(() => {
+    const tick = () => {
+      const k = todayKey()
+      setDay((d) => {
+        if (d !== k) runAutomation()
+        return k
+      })
+    }
+    const i = setInterval(tick, 30000)
+    document.addEventListener('visibilitychange', tick)
+    return () => {
+      clearInterval(i)
+      document.removeEventListener('visibilitychange', tick)
+    }
+  }, [])
   useEffect(() => {
     runAutomation().finally(() => setReady(true))
+    // یادآوری پس‌زمینه با هر بار باز شدن دوباره ثبت می‌شود (اگر اجازه داده شده)
+    if ('Notification' in window && Notification.permission === 'granted') import('./lib/reminders').then((m) => m.enableSmart()).catch(() => {})
     const onVis = () => !document.hidden && runAutomation()
     document.addEventListener('visibilitychange', onVis)
     return () => document.removeEventListener('visibilitychange', onVis)
@@ -86,7 +106,7 @@ export default function App() {
       <main className="mx-auto min-h-dvh max-w-xl px-4 pb-[calc(96px+env(safe-area-inset-bottom))]">
         {ready && (
           <Suspense fallback={null}>
-            <Routes>
+            <Routes key={day}>
               <Route path="/" element={<Today />} />
               <Route path="/calendar" element={<Plan />} />
               <Route path="/planner" element={<PlannerRedirect />} />

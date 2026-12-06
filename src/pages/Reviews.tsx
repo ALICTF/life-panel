@@ -133,6 +133,7 @@ export default function Reviews() {
 
 function ReviewSheet({ r, onClose }: { r: Review | null; onClose: () => void }) {
   const [cur, setCur] = useState<Review | null>(null)
+  const [more, setMore] = useState(false)
   const [src, setSrc] = useState<Review | null>(null)
   if (r && r !== src) {
     setSrc(r)
@@ -186,12 +187,21 @@ function ReviewSheet({ r, onClose }: { r: Review | null; onClose: () => void }) 
       >
         به‌روزرسانی آمار
       </button>
-      <Label>چه چیزی خوب پیش رفت؟</Label>
-      <textarea className="field min-h-24 leading-8" placeholder="حتی موفقیت‌های کوچک را بنویس." value={cur.answers.good || ''} onChange={(e) => set({ good: e.target.value })} />
-      <Label>چه چیزی خوب پیش نرفت؟ چرا؟</Label>
-      <textarea className="field min-h-24 leading-8" placeholder="بدون سرزنش؛ فقط علت را پیدا کن." value={cur.answers.bad || ''} onChange={(e) => set({ bad: e.target.value })} />
-      <Label>دورهٔ بعد چه چیزی را تغییر می‌دهم؟</Label>
-      <textarea className="field min-h-24 leading-8" placeholder="یک یا دو تغییر مشخص." value={cur.answers.change || ''} onChange={(e) => set({ change: e.target.value })} />
+      {/* فقط یک سؤال اصلی؛ بقیه اختیاری */}
+      <Label hint="یک جمله کافی است">دورهٔ بعد چه چیزی را تغییر می‌دهم؟</Label>
+      <textarea className="field min-h-20 leading-8" autoFocus placeholder="مثلاً: شب‌ها ساعت ۱۲ می‌خوابم." value={cur.answers.change || ''} onChange={(e) => set({ change: e.target.value })} />
+      {more || cur.answers.good || cur.answers.bad ? (
+        <>
+          <Label>چه چیزی خوب پیش رفت؟</Label>
+          <textarea className="field min-h-20 leading-8" placeholder="حتی موفقیت‌های کوچک." value={cur.answers.good || ''} onChange={(e) => set({ good: e.target.value })} />
+          <Label>چه چیزی خوب پیش نرفت؟ چرا؟</Label>
+          <textarea className="field min-h-20 leading-8" placeholder="بدون سرزنش؛ فقط علت." value={cur.answers.bad || ''} onChange={(e) => set({ bad: e.target.value })} />
+        </>
+      ) : (
+        <button className="press mt-3 text-sm font-semibold text-accent" onClick={() => setMore(true)}>
+          + بیشتر بنویسم (اختیاری)
+        </button>
+      )}
     </Sheet>
   )
 }

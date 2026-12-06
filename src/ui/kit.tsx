@@ -228,12 +228,40 @@ export function MoneyInput({ value, onChange, autoFocus }: { value: number; onCh
   )
 }
 
-/** ورودی عدد اعشاری با پذیرش ارقام فارسی */
+/** ورودی عدد اعشاری با پذیرش ارقام فارسی؛ هنگام تایپ هم ذخیره می‌شود تا با بستن برنامه از دست نرود */
 export function NumberField({ value, onChange, placeholder, suffix, className = '' }: { value?: number; onChange: (n?: number) => void; placeholder?: string; suffix?: string; className?: string }) {
   const [text, setText] = useState(value !== undefined ? fa(value) : '')
+  const focused = useRef(false)
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const pending = useRef<string | null>(null)
+  const cb = useRef(onChange)
+  cb.current = onChange
+  const parse = (t: string) => {
+    t = t.trim()
+    if (!t) return undefined
+    const n = parseFloat(t.replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٫,/]/g, '.'))
+    return Number.isFinite(n) ? n : undefined
+  }
+  const flush = () => {
+    clearTimeout(timer.current)
+    if (pending.current === null) return
+    const t = pending.current
+    pending.current = null
+    cb.current(parse(t))
+  }
   useEffect(() => {
-    setText(value !== undefined ? fa(value) : '')
+    // وقتی کاربر در حال تایپ است، متن را از بیرون عوض نمی‌کنیم
+    if (!focused.current) setText(value !== undefined ? fa(value) : '')
   }, [value])
+  useEffect(() => {
+    const onHide = () => document.hidden && flush()
+    document.addEventListener('visibilitychange', onHide)
+    return () => {
+      document.removeEventListener('visibilitychange', onHide)
+      flush()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   return (
     <div className={`flex items-center rounded-2xl bg-surface-2 px-3 ${className}`}>
       <input
@@ -241,12 +269,17 @@ export function NumberField({ value, onChange, placeholder, suffix, className = 
         className="tnum h-12 min-w-0 flex-1 bg-transparent text-lg font-bold outline-none"
         placeholder={placeholder}
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onFocus={() => (focused.current = true)}
+        onChange={(e) => {
+          setText(e.target.value)
+          pending.current = e.target.value
+          clearTimeout(timer.current)
+          // عددی که هنوز با «٫» تمام می‌شود را ذخیره نمی‌کنیم
+          if (!/[٫.,]$/.test(e.target.value)) timer.current = setTimeout(flush, 700)
+        }}
         onBlur={() => {
-          const t = text.trim()
-          if (!t) return onChange(undefined)
-          const n = parseFloat(t.replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٫,/]/g, '.'))
-          onChange(Number.isFinite(n) ? n : undefined)
+          focused.current = false
+          flush()
         }}
       />
       {suffix && <span className="text-sm text-muted">{suffix}</span>}

@@ -283,10 +283,12 @@ export function LogSheet({ item, onClose }: { item: LearnItem | null; onClose: (
 function LearnForm({ item, onClose }: { item: LearnItem | null; onClose: () => void }) {
   const [cur, setCur] = useState<LearnItem | null>(null)
   const [src, setSrc] = useState<LearnItem | null>(null)
+  const [more, setMore] = useState(false)
   const goals = useLiveQuery(() => db.goals.where('status').equals('active').toArray(), []) || []
   if (item && item !== src) {
     setSrc(item)
     setCur(item)
+    setMore(!!(item.id && (item.deadline || item.pledge || item.bundle)))
   }
   if (!cur) return null
   const set = (p: Partial<LearnItem>) => setCur({ ...cur, ...p })
@@ -400,6 +402,12 @@ function LearnForm({ item, onClose }: { item: LearnItem | null; onClose: () => v
         </div>
       </div>
 
+      {!more ? (
+        <button className="press mt-4 w-full rounded-2xl border border-dashed border-line py-2.5 text-sm font-semibold text-muted" onClick={() => setMore(true)}>
+          بیشتر (حداقل روزانه، مهلت، کمک‌های انگیزشی)
+        </button>
+      ) : (
+        <>
       <Label hint="روزهای سخت هم با همین مقدار رشته نمی‌شکند">حداقل روزانه</Label>
       <div className="flex flex-wrap gap-2">
         {(cur.kind === 'book' ? [1, 2, 5, 10] : [2, 5, 10, 15]).map((n) => (
@@ -432,6 +440,8 @@ function LearnForm({ item, onClose }: { item: LearnItem | null; onClose: () => v
         <Label>همراه با یک لذت</Label>
         <input className="field bg-surface text-sm" placeholder="پادکست انگلیسی فقط موقع پیاده‌روی" value={cur.bundle || ''} onChange={(e) => set({ bundle: e.target.value })} />
       </div>
+        </>
+      )}
     </Sheet>
   )
 }

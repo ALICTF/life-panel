@@ -28,6 +28,9 @@ async function doRun() {
   await ensureRecurringTasks(today, addDaysKey(today, 14))
   if (last !== today) {
     await logEvent('app_open_day')
+    // نمونه‌های تکراری روزهای گذشته که انجام نشده‌اند «رد شده» حساب می‌شوند تا تا ابد باز نمانند
+    const missed = await db.tasks.where('date').below(today).filter((t) => !!t.recurId && t.status === 'todo').primaryKeys()
+    if (missed.length) await db.tasks.bulkUpdate(missed.map((id) => ({ key: id, changes: { status: 'dropped' as const } })))
     // پاک‌سازی یادداشت‌هایی که بیش از ۳۰ روز در سطل بوده‌اند
     const limit = Date.now() - 30 * 864e5
     const old = await db.notes.filter((n) => n.deleted > 0 && n.deleted < limit).primaryKeys()

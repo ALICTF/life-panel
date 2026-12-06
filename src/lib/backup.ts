@@ -43,8 +43,19 @@ async function dumpAll() {
   return tables
 }
 
+const toDataUrl = (b: Blob) =>
+  new Promise<string>((res, rej) => {
+    const r = new FileReader()
+    r.onload = () => res(r.result as string)
+    r.onerror = () => rej(r.error)
+    r.readAsDataURL(b)
+  })
+const fromDataUrl = async (u: string) => (await fetch(u)).blob()
+
 export async function exportBackup(share = false) {
   const tables = await dumpAll()
+  // عکس‌های پیشرفت هم داخل پشتیبان (به‌صورت متن base64)
+  tables.photos = await Promise.all((await db.photos.toArray()).map(async (p) => ({ ...p, blob: await toDataUrl(p.blob) })))
   const r = await deliver(`panel-backup-${jShort(todayKey()).replace(/\//g, '-')}.json`, { app: APP, version: VERSION, exportedAt: new Date().toISOString(), tables }, share)
   if (r !== 'cancelled') await setSetting('lastBackup', Date.now())
   return r
@@ -71,6 +82,11 @@ export async function restoreBackup(data: BackupFile) {
       if (Array.isArray(rows) && rows.length) await db.table(t).bulkAdd(rows)
     }
   })
+  const photos = data.tables.photos as { blob: string }[] | undefined
+  if (Array.isArray(photos)) {
+    await db.photos.clear()
+    for (const p of photos) if (typeof p.blob === 'string') await db.photos.add({ ...(p as object), blob: await fromDataUrl(p.blob) } as never)
+  }
 }
 
 export async function wipeAll() {

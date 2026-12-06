@@ -40,10 +40,16 @@ function jDateKey(y: number, m: number, d: number) {
 /** پیدا کردن تاریخ شمسی: 1405.08.29 یا 1405/08/29 یا 05/08/29 */
 function findDate(s: string) {
   const m = s.match(/(\d{2,4})[./-](\d{1,2})[./-](\d{1,2})/)
-  return m ? jDateKey(+m[1], +m[2], +m[3]) : undefined
+  if (m) return jDateKey(+m[1], +m[2], +m[3])
+  // قالب کوتاه «0914-1830»: ماه و روز سال جاری
+  const sh = s.match(/(?:^|\s)(\d{2})(\d{2})-(\d{2})(\d{2})(?:\s|$)/m)
+  if (sh) return jDateKey(j.getYear(new Date()), +sh[1], +sh[2])
+  return undefined
 }
 
 function findTime(s: string) {
+  const sh = s.match(/(?:^|\s)\d{4}-(\d{2})(\d{2})(?:\s|$)/m)
+  if (sh && +sh[1] < 24 && +sh[2] < 60) return `${sh[1]}:${sh[2]}`
   const m = s.match(/(?:^|[^\d:])(\d{1,2}):(\d{2})(?![\d:]?\d)/m)
   if (!m || +m[1] > 23 || +m[2] > 59) return undefined
   return `${m[1].padStart(2, '0')}:${m[2]}`
@@ -89,26 +95,26 @@ function parseOne(rawIn: string): SmsTx | null {
     purpose = blu[2]
     kind = blu[3] ? 'expense' : 'income'
   } else {
-    // قالب‌های رایج دیگر: «برداشت: 1,000,000» یا «واریز 500,000» یا «-1,000,000»
-    const w = s.match(/(برداشت|خرید|انتقال از|پرداخت|کسر)[^\d\n]{0,20}([\d,]{3,})/)
-    const d = s.match(/(واریز|انتقال به|دریافت|افزایش)[^\d\n]{0,20}([\d,]{3,})/)
-    const sign = s.match(/(^|\s)([+-])\s*([\d,]{3,})/m)
-    if (w) {
-      kind = 'expense'
-      amount = toInt(w[2])
-    } else if (d) {
-      kind = 'income'
-      amount = toInt(d[2])
-    } else if (sign) {
-      kind = sign[2] === '-' ? 'expense' : 'income'
-      amount = toInt(sign[3])
+    // قالب‌های رایج دیگر (ملت، ملی، صادرات و…). شمارهٔ حساب نباید با مبلغ اشتباه شود:
+    // مبلغ یا بعد از «مبلغ» می‌آید، یا علامت +/- دارد، یا با ویرگول هزارگان نوشته شده
+    const byLabel = s.match(/مبلغ\s*[:：]?\s*([\d,]{4,})/)
+    const bySign = s.match(/(^|\s|:)([+-])\s*(\d{1,3}(?:,\d{3})+|\d{4,})/m)
+    const byWord = s.match(/(برداشت|خرید|انتقال از|پرداخت|کسر|واریز|انتقال به|دریافت|افزایش)[^\n\d]{0,15}(\d{1,3}(?:,\d{3})+)/)
+    const out = /برداشت|خرید|انتقال از|پرداخت|کسر|بدهکار/.test(s)
+    const inc = /واریز|انتقال به|دریافت|افزایش|بستانکار/.test(s)
+    if (bySign) {
+      amount = toInt(bySign[3])
+      kind = bySign[2] === '-' ? 'expense' : 'income'
+    } else if (byLabel || byWord) {
+      amount = toInt((byLabel || byWord)![byLabel ? 1 : 2])
+      kind = out && !(inc && /واریز/.test(s) && !/برداشت/.test(s)) ? 'expense' : inc ? 'income' : undefined
     }
   }
   if (!kind || !amount) return null
 
   const bal = s.match(/(?:موجودی|مانده)\s*[:：]?\s*([\d,]+)/)
   const round = s.match(/و\s*([\d,]+)\s*ریال\s*هم\s*رند\s*شد/)
-  const card = s.match(/(?:\*|\.{2,}|x)(\d{4})\b|\b(\d{4})(?:\*|x)/i)
+  const card = s.match(/(?:\*|\.{2,}|x)(\d{4})\b/i) || s.match(/\b(\d{4})(?:\*|x)/i) || s.match(/(?:کارت|حساب)\s*[:：]?\s*\d*?(\d{4})(?!\d)/)
   const date = findDate(s) || todayKey()
   const time = findTime(s) || nowTime()
   const balance = bal ? Math.round(toInt(bal[1]) / unit) : undefined
@@ -125,7 +131,7 @@ function parseOne(rawIn: string): SmsTx | null {
     date,
     time,
     purpose,
-    card: card ? card[1] || card[2] : undefined,
+    card: card ? card[1] : undefined,
     rounded: round ? Math.round(toInt(round[1]) / unit) : undefined,
     raw,
   }

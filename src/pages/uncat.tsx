@@ -35,7 +35,7 @@ export function UncatFix() {
 
   return (
     <>
-      <button className="press mb-3 flex w-full items-center gap-3 rounded-2xl bg-warn-soft p-3 text-start" onClick={() => setOpen(true)}>
+      <button className="attn-item press mb-3 flex w-full items-center gap-3 rounded-2xl bg-warn-soft p-3 text-start" onClick={() => setOpen(true)}>
         <Tags size={20} className="shrink-0 text-warn" />
         <span className="flex-1 text-sm leading-6">
           <b>{fa(rows.length)} تراکنش</b> بدون دسته است؛ گزارش‌ها و سهم روزانه دقیق نیستند.

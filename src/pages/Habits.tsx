@@ -10,6 +10,8 @@ import { Button, Card, CheckButton, Chip, Empty, Fab, Label, PageHeader, Ring, S
 import { Sheet } from '../ui/Sheet'
 import { toast } from '../ui/Toast'
 import { useStagger } from '../lib/anim'
+import { HabitEndCard } from './cards'
+import { useLogDate } from '../lib/logdate'
 
 const PRESETS = [7, 21, 30, 66, 90]
 
@@ -39,6 +41,11 @@ export default function Habits() {
         <p className="mb-3 rounded-2xl bg-bad-soft px-4 py-2.5 text-xs leading-6 text-bad">
           تیک یعنی «امروز انجامش دادم». روزی که تیک نخورد، یک روز موفق حساب می‌شود.
         </p>
+      )}
+      {tab !== 'archive' && (
+        <div className="mb-3 space-y-2">
+          <HabitEndCard />
+        </div>
       )}
       {tab === 'archive' ? (
         <ArchiveList habits={habits.filter((h) => h.status === 'archived')} />
@@ -79,12 +86,13 @@ const blank = (type: 'good' | 'bad'): Habit => ({
 
 export function useHabitToggle() {
   const [trigFor, setTrigFor] = useState<Habit | null>(null)
+  const day = useLogDate()
   const run = async (h: Habit, done: boolean) => {
     if (h.type === 'bad' && !done) {
       setTrigFor(h)
       return
     }
-    await toggleHabit(h)
+    await toggleHabit(h, undefined, day)
   }
   const sheet = (
     <Sheet open={!!trigFor} onClose={() => setTrigFor(null)} title="چه چیزی باعثش شد؟">
@@ -94,7 +102,7 @@ export function useHabitToggle() {
           <Chip
             key={t}
             onClick={async () => {
-              await toggleHabit(trigFor!, t)
+              await toggleHabit(trigFor!, t, day)
               setTrigFor(null)
             }}
           >
@@ -107,7 +115,7 @@ export function useHabitToggle() {
         block
         className="mt-4"
         onClick={async () => {
-          await toggleHabit(trigFor!)
+          await toggleHabit(trigFor!, undefined, day)
           setTrigFor(null)
         }}
       >
@@ -119,7 +127,8 @@ export function useHabitToggle() {
 }
 
 export function HabitRow({ h, logs, onOpen, compact }: { h: Habit; logs: HabitLog[]; onOpen?: () => void; compact?: boolean }) {
-  const s = useMemo(() => habitStats(h, logs), [h, logs])
+  const day = useLogDate()
+  const s = useMemo(() => habitStats(h, logs, day), [h, logs, day])
   const { run, sheet } = useHabitToggle()
   const bad = h.type === 'bad'
   const color = bad ? 'var(--bad)' : h.color

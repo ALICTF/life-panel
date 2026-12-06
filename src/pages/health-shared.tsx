@@ -4,13 +4,13 @@ import { Check, Moon, Zap } from 'lucide-react'
 import { db } from '../db/db'
 import type { HealthEntry } from '../db/types'
 import { todayKey } from '../lib/date'
+import { useLogDate } from '../lib/logdate'
 import { fa, num } from '../lib/format'
 import { NumberField } from '../ui/kit'
 import { toast } from '../ui/Toast'
 import { haptic } from '../lib/anim'
 
-export async function saveHealth(patch: Partial<HealthEntry>) {
-  const date = todayKey()
+export async function saveHealth(patch: Partial<HealthEntry>, date = todayKey()) {
   const ex = await db.health.get(date)
   await db.health.put({ ...(ex || { date }), ...patch, date, updatedAt: Date.now() })
 }
@@ -24,7 +24,8 @@ export function useLastWeight() {
 
 /** ثبت سریع وزن و PAI امروز */
 export function HealthQuick() {
-  const today = useLiveQuery(() => db.health.get(todayKey()), [])
+  const day = useLogDate()
+  const today = useLiveQuery(() => db.health.get(day), [day])
   const last = useLastWeight()
   const [w, setW] = useState<number | undefined>()
   const [p, setP] = useState<number | undefined>()
@@ -37,25 +38,25 @@ export function HealthQuick() {
     <div>
       <div className="grid grid-cols-2 gap-2">
         <div>
-          <p className="mb-1 text-xs text-muted">وزن امروز</p>
+          <p className="mb-1 text-xs text-muted">وزن</p>
           <NumberField
             value={w}
             placeholder={last ? fa(last) : 'مثلاً ۷۵٫۴'}
             suffix="کیلو"
             onChange={(v) => {
               setW(v)
-              if (v !== undefined && v > 20 && v < 400) saveHealth({ weight: Math.round(v * 10) / 10 }).then(() => haptic())
+              if (v !== undefined && v > 20 && v < 400) saveHealth({ weight: Math.round(v * 10) / 10 }, day).then(() => haptic())
             }}
           />
         </div>
         <div>
-          <p className="mb-1 text-xs text-muted">PAI امروز</p>
+          <p className="mb-1 text-xs text-muted">PAI</p>
           <NumberField
             value={p}
             placeholder="۰"
             onChange={(v) => {
               setP(v)
-              if (v !== undefined && v >= 0) saveHealth({ pai: Math.round(v) }).then(() => haptic())
+              if (v !== undefined && v >= 0) saveHealth({ pai: Math.round(v) }, day).then(() => haptic())
             }}
           />
         </div>
@@ -73,12 +74,13 @@ const MOODS = ['😣', '😕', '😐', '🙂', '😄']
 
 /** چک‌این روزانه: حال، انرژی، خواب */
 export function CheckIn() {
-  const today = useLiveQuery(() => db.health.get(todayKey()), [])
-  const set = (patch: Partial<HealthEntry>) => saveHealth(patch).then(() => haptic())
+  const day = useLogDate()
+  const today = useLiveQuery(() => db.health.get(day), [day])
+  const set = (patch: Partial<HealthEntry>) => saveHealth(patch, day).then(() => haptic())
   return (
     <div className="space-y-3">
       <div>
-        <p className="mb-1.5 text-xs text-muted">حالت امروز چطور است؟</p>
+        <p className="mb-1.5 text-xs text-muted">{day === todayKey() ? 'حالت امروز چطور است؟' : 'حالت دیروز چطور بود؟'}</p>
         <div className="flex justify-between gap-1">
           {MOODS.map((m, i) => (
             <button
@@ -92,6 +94,8 @@ export function CheckIn() {
           ))}
         </div>
       </div>
+      {today?.mood ? (
+        <>
       <div className="flex items-center gap-2">
         <Zap size={16} className="shrink-0 text-warn" />
         <span className="w-12 shrink-0 text-xs text-muted">انرژی</span>
@@ -125,6 +129,10 @@ export function CheckIn() {
           ))}
         </div>
       </div>
+        </>
+      ) : (
+        <p className="text-[11px] text-muted">بعد از انتخاب حال، انرژی و خواب هم پرسیده می‌شود.</p>
+      )}
     </div>
   )
 }
