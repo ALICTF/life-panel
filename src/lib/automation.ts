@@ -1,6 +1,6 @@
 import { db, getSetting, logEvent, seedIfEmpty, setSetting } from '../db/db'
 import { autoArchiveHabits } from './habits'
-import { carryBudgets, runRecurringTx } from './money'
+import { carryBudgets, ensureInstallmentCategory, runRecurringTx } from './money'
 import { ensureRecurringTasks } from './tasks'
 import { addDaysKey, todayKey } from './date'
 
@@ -14,6 +14,7 @@ export function runAutomation() {
 
 async function doRun() {
   await seedIfEmpty()
+  await ensureInstallmentCategory()
   const today = todayKey()
   const last = await getSetting<string>('lastRun', '')
   try {

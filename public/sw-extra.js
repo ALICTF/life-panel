@@ -8,6 +8,8 @@ const DEFAULTS = {
   risk: { on: true, times: ['18:45', '21:45'] },
   plan: { on: true, time: '21:30' },
   weekly: { on: true, time: '20:00' },
+  meds: { on: true },
+  logs: { on: true }, // یادآوری ثبت وعده و خرج
   smart: true,
 }
 
@@ -38,7 +40,7 @@ const get = (db, name, key) => (has(db, name) ? req(store(db, name).get(key)) : 
 const byIndex = (db, name, index, key) => (has(db, name) ? req(store(db, name).index(index).getAll(key)) : Promise.resolve([]))
 const all = (db, name) => (has(db, name) ? req(store(db, name).getAll()) : Promise.resolve([]))
 
-async function notify(title, body, url, tag) {
+async function notify(title, body, url, tag, key, action = 'ثبت کن') {
   await self.registration.showNotification(title, {
     body,
     tag,
@@ -46,7 +48,13 @@ async function notify(title, body, url, tag) {
     badge: 'pwa-64x64.png',
     lang: 'fa',
     dir: 'rtl',
-    data: { url },
+    renotify: true,
+    data: { url, key },
+    // دکمه‌ها: مستقیم به صفحهٔ ثبت، یا یادآوری دوباره در بررسی بعدی
+    actions: [
+      { action: 'open', title: action },
+      { action: 'later', title: 'بعداً' },
+    ],
   })
 }
 
@@ -74,7 +82,7 @@ async function check() {
     await once('weight', async () => {
       const t = toMin(cfg.weight.time)
       if (m < t || m > t + 6 * 60 || health.weight) return false
-      await notify('⚖️ وزن امروز', 'وزن، حال و خواب امروز هنوز ثبت نشده.', './#/', 'weight')
+      await notify('⚖️ وزن امروز', 'وزن، حال و خواب امروز هنوز ثبت نشده.', './#/health', 'weight', 'weight', 'ثبت وزن')
       return true
     })
 
@@ -84,7 +92,7 @@ async function check() {
     const expected = Math.round((goal * passed) / Math.max(1, cfg.water.times.length))
     if (passed && (health.water || 0) < expected - 1)
       await once(`water-${passed}`, async () => {
-        await notify('💧 آب', `امروز ${fa(health.water || 0)} لیوان؛ تا الان باید حدود ${fa(expected)} لیوان می‌شد.`, './#/', 'water')
+        await notify('💧 آب', `امروز ${fa(health.water || 0)} لیوان؛ تا الان باید حدود ${fa(expected)} لیوان می‌شد.`, './#/?log=water', 'water', `water-${passed}`, '+ یک لیوان')
         return true
       })
   }
@@ -95,7 +103,7 @@ async function check() {
       if (m < t) return false
       const w = await byIndex(db, 'workouts', 'date', today)
       if (w.length || (health.pai || 0) >= 20) return false
-      await notify('🏃 ورزش امروز', 'هنوز ورزشی ثبت نشده. حتی ۱۰ دقیقه پیاده‌روی تند هم حساب است.', './#/', 'workout')
+      await notify('🏃 ورزش امروز', 'هنوز ورزشی ثبت نشده. حتی ۱۰ دقیقه پیاده‌روی تند هم حساب است.', './#/?log=workout', 'workout', 'workout', 'ثبت ورزش')
       return true
     })
 
@@ -108,7 +116,7 @@ async function check() {
       const s = toMin(t)
       if (slipped || m < s || m > s + 75) continue
       await once(`risk-${i}`, async () => {
-        await notify('🛡️ ساعت پرخطر', plan ? `برنامه‌ات: ${plan}` : 'این ساعت‌ها معمولاً سخت‌ترند. یک کار جایگزین از قبل انتخاب کن.', './#/', 'risk')
+        await notify('🛡️ ساعت پرخطر', plan ? `برنامه‌ات: ${plan}` : 'این ساعت‌ها معمولاً سخت‌ترند. یک کار جایگزین از قبل انتخاب کن.', './#/', 'risk', `risk-${i}`, 'باز کردن')
         return true
       })
     }
@@ -121,7 +129,7 @@ async function check() {
       const p = await get(db, 'dayPlans', tomorrow)
       const t = await byIndex(db, 'tasks', 'date', tomorrow)
       if ((p && p.plannedAt) || t.some((x) => x.star)) return false
-      await notify('🌙 فردا را بچین', 'سه کار مهم فردا را ستاره بزن؛ یک دقیقه طول می‌کشد.', './#/calendar?review=1', 'plan')
+      await notify('🌙 فردا را بچین', 'سه کار مهم فردا را ستاره بزن؛ یک دقیقه طول می‌کشد.', './#/calendar?review=1', 'plan', 'plan', 'بچینیم')
       return true
     })
 
@@ -131,9 +139,47 @@ async function check() {
       const ws = addDays(today, -((now.getDay() + 1) % 7))
       const r = (await byIndex(db, 'reviews', 'start', ws)).filter((x) => x.kind === 'week')
       if (r.length) return false
-      await notify('📝 مرور هفته', 'مرور هفته آماده است. بعدش پشتیبان را به تلگرام بفرست.', './#/reviews', 'weekly')
+      await notify('📝 مرور هفته', 'مرور هفته آماده است. بعدش پشتیبان را به تلگرام بفرست.', './#/reviews', 'weekly', 'weekly', 'شروع مرور')
       return true
     })
+
+  // داروها: هر نوبتی که ۹۰ دقیقه از ساعتش گذشته و ثبت نشده
+  if (!cfg.meds || cfg.meds.on !== false) {
+    const meds = (await all(db, 'meds')).filter((x) => x.active)
+    const logs = await byIndex(db, 'medLogs', 'date', today)
+    for (const med of meds)
+      for (const [i, t] of med.times.entries()) {
+        const s = toMin(t)
+        if (m < s + 90 || m > s + 5 * 60) continue
+        if (logs.some((l) => l.medId === med.id && l.dose === i)) continue
+        await once(`med-${med.id}-${i}`, async () => {
+          await notify(`💊 ${med.name}`, `نوبت ساعت ${fa(t)} هنوز ثبت نشده. اگر خوردی تیکش را بزن.`, './#/?log=med', `med-${med.id}-${i}`, `med-${med.id}-${i}`, 'ثبت دارو')
+          return true
+        })
+      }
+  }
+
+  if (!cfg.logs || cfg.logs.on !== false) {
+    const meals = await byIndex(db, 'meals', 'date', today)
+    if (m >= 11 * 60 && m < 14 * 60 && !meals.some((x) => x.type === 'breakfast'))
+      await once('meal-b', async () => {
+        await notify('🍳 صبحانه', 'صبحانه را ثبت نکردی. اگر خوردی، با ساعتش ثبتش کن.', './#/?log=meal', 'meal', 'meal-b', 'ثبت وعده')
+        return true
+      })
+    if (m >= 16 * 60 && m < 19 * 60 && !meals.some((x) => x.type === 'lunch'))
+      await once('meal-l', async () => {
+        await notify('🍛 ناهار', 'ناهار امروز ثبت نشده.', './#/?log=meal', 'meal', 'meal-l', 'ثبت وعده')
+        return true
+      })
+    if (m >= 21 * 60) {
+      const txs = await byIndex(db, 'transactions', 'date', today)
+      if (!txs.some((x) => x.type === 'expense' || x.type === 'income'))
+        await once('money', async () => {
+          await notify('💰 خرج‌های امروز', 'امروز هیچ خرجی ثبت نشده. پیامک‌های بانک را کپی کن و یک‌جا بچسبان.', './#/money?sms=1', 'money', 'money', 'چسباندن پیامک')
+          return true
+        })
+    }
+  }
 
   if (sent.length) await req(store(db, 'settings', 'readwrite').put({ key: 'notified', value: notified }))
   db.close()
@@ -149,7 +195,20 @@ self.addEventListener('message', (e) => {
 
 self.addEventListener('notificationclick', (e) => {
   e.notification.close()
-  const url = (e.notification.data && e.notification.data.url) || './'
+  const data = e.notification.data || {}
+  if (e.action === 'later') {
+    // «بعداً»: در بررسی بعدی دوباره یادآوری می‌شود
+    e.waitUntil(
+      openDb().then(async (db) => {
+        const n = ((await get(db, 'settings', 'notified')) || {}).value || {}
+        delete n[data.key]
+        await req(store(db, 'settings', 'readwrite').put({ key: 'notified', value: n }))
+        db.close()
+      }),
+    )
+    return
+  }
+  const url = data.url || './'
   e.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
       const target = new URL(url, self.registration.scope).href

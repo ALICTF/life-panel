@@ -11,6 +11,7 @@ export interface Reminders {
   weekly: { on: boolean; time: string } // جمعه‌ها
   tasks: { on: boolean; before: number }
   meds: { on: boolean }
+  logs: { on: boolean } // یادآوری ثبت وعده‌ها و خرج روزانه
   smart: boolean // یادآوری هوشمند پس‌زمینه
 }
 
@@ -22,7 +23,8 @@ export const DEFAULT_REMINDERS: Reminders = {
   plan: { on: true, time: '21:30' },
   weekly: { on: true, time: '20:00' },
   tasks: { on: true, before: 15 },
-  meds: { on: false },
+  meds: { on: true },
+  logs: { on: true },
   smart: true,
 }
 

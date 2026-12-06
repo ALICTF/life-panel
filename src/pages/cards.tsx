@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Lightbulb, ShieldCheck, X } from 'lucide-react'
+import { BellRing, Lightbulb, ShieldCheck, X } from 'lucide-react'
+import { enableSmart } from '../lib/reminders'
 import { db, getSetting, logEvent, setSetting } from '../db/db'
 import type { Habit } from '../db/types'
 import { weeklyInsights, type Insight } from '../lib/insights'
@@ -88,5 +89,33 @@ export function RiskCard() {
         </section>
       ))}
     </>
+  )
+}
+
+/** اگر نوتیفیکیشن هنوز روشن نشده، یک بار در صفحهٔ امروز پیشنهاد می‌شود */
+export function NotifyPrompt() {
+  const hidden = useLiveQuery(() => getSetting<boolean>('notifyPromptHidden', false), [])
+  const [perm, setPerm] = useState(() => ('Notification' in window ? Notification.permission : 'denied'))
+  if (hidden !== false || perm !== 'default') return null
+  return (
+    <section className="flex items-center gap-3 rounded-2xl bg-accent-soft p-3">
+      <BellRing size={20} className="shrink-0 text-accent" />
+      <p className="flex-1 text-sm leading-6">یادآوری‌ها خاموش است. روشنش کن تا اگر دارو، وعده، وزن یا خرجی را ثبت نکردی، یادت بیندازم.</p>
+      <div className="flex shrink-0 flex-col gap-1">
+        <button
+          className="press rounded-xl bg-accent px-3 py-1.5 text-sm font-bold text-accent-ink"
+          onClick={async () => {
+            const r = await enableSmart()
+            setPerm('Notification' in window ? Notification.permission : 'denied')
+            toast(r === 'ok' ? 'یادآوری‌ها روشن شد' : 'اجازه داده نشد')
+          }}
+        >
+          روشن کن
+        </button>
+        <button className="press text-xs text-muted" onClick={() => setSetting('notifyPromptHidden', true)}>
+          نه
+        </button>
+      </div>
+    </section>
   )
 }

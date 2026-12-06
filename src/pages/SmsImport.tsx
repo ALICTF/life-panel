@@ -5,7 +5,8 @@ import { db, getSetting, PALETTE, setSetting } from '../db/db'
 import type { Transaction } from '../db/types'
 import { guessCategory, parseSms, type SmsTx } from '../lib/sms'
 import { balances } from '../lib/money'
-import { jDayMonth, nowTime, todayKey } from '../lib/date'
+import { addDaysKey, jDayMonth, nowTime, todayKey } from '../lib/date'
+import { suggestCategory } from '../lib/catsuggest'
 import { fa, num, shortMoney, toman, uid } from '../lib/format'
 import { haptic } from '../lib/anim'
 import { Button, Chip, Label } from '../ui/kit'
@@ -20,6 +21,7 @@ interface Row {
   debtId?: number
   feel?: 'need' | 'impulse'
   note?: string
+  suggested?: boolean
 }
 
 /** موجودی اولیهٔ حساب تازه، طوری که بعد از ثبت این پیامک‌ها موجودی دقیقاً با بانک یکی شود */
@@ -54,6 +56,7 @@ export function SmsImport({ open, onClose }: { open: boolean; onClose: () => voi
       return
     }
     const txs = await db.transactions.where('date').between(list[0].date, list[list.length - 1].date, true, true).toArray()
+    const history = await db.transactions.where('date').aboveOrEqual(addDaysKey(todayKey(), -120)).toArray()
     const linked = new Set(txs.filter((t) => t.debtId).map((t) => t.debtId))
     const map = await getSetting<Record<string, number>>('smsBanks', {})
     const bank = list.find((x) => x.bank)?.bank
@@ -74,7 +77,10 @@ export function SmsImport({ open, onClose }: { open: boolean; onClose: () => voi
             : // برداشتی که با ماندهٔ یک بدهی برابر است، پیش‌فرض «پرداخت بدهی» می‌شود
               debts.find((d) => !usedDebts.has(d.id!) && d.dir === 'borrowed' && remaining(d) === tx.amount)
         if (debt) usedDebts.add(debt.id!)
-        return { tx, include: !exact && !similar, dup: exact ? 'exact' : similar ? 'similar' : undefined, categoryId: guessCategory(tx, cats), debtId: debt?.id }
+        // دسته: اول از متن پیامک، بعد از روی خریدهای مشابه قبلی
+        const fromText = guessCategory(tx, cats)
+        const fromHistory = fromText ?? suggestCategory({ amount: tx.amount, time: tx.time, note: tx.purpose, kind: tx.kind }, history, cats)
+        return { tx, include: !exact && !similar, dup: exact ? 'exact' : similar ? 'similar' : undefined, categoryId: fromHistory, suggested: fromText === undefined && fromHistory !== undefined, debtId: debt?.id }
       }),
     )
   }
@@ -247,6 +253,7 @@ export function SmsImport({ open, onClose }: { open: boolean; onClose: () => voi
                       </p>
                     </div>
                   </div>
+                  {r.include && r.suggested && <p className="mt-1.5 text-xs text-accent">دسته از روی خریدهای مشابه قبلی پیشنهاد شد</p>}
                   {r.dup && <p className="mt-1.5 text-xs text-warn">{r.dup === 'exact' ? 'قبلاً از پیامک ثبت شده' : 'احتمالاً قبلاً دستی ثبت کرده‌ای (همان روز و همان مبلغ)'}</p>}
                   {r.include && (
                     <div className="no-scrollbar -mx-3 mt-2 flex gap-1.5 overflow-x-auto px-3">

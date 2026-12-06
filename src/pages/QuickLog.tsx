@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Droplet, Dumbbell, Pill, Plus, Timer, Trash2, UtensilsCrossed, X } from 'lucide-react'
 import { db, getSetting, logEvent, setSetting } from '../db/db'
@@ -27,6 +28,8 @@ const INTENSITY = { 1: 'سبک', 2: 'متوسط', 3: 'شدید' } as const
 export function QuickBar() {
   const today = todayKey()
   const [open, setOpen] = useState<'meal' | 'water' | 'med' | 'workout' | null>(null)
+  // لمس دکمهٔ نوتیفیکیشن: مستقیم همان برگهٔ ثبت باز می‌شود
+  const [params, setParams] = useSearchParams()
   const focus = useFocus()
   const waterBtn = useRef<HTMLButtonElement>(null)
   const meals = useLiveQuery(() => db.meals.where('date').equals(today).count(), [today]) ?? 0
@@ -50,6 +53,15 @@ export function QuickBar() {
       toast(`${fa(next)} از ${fa(waterGoal)} لیوان آب`, { label: 'برگرداندن', run: () => saveHealth({ water: water }) })
     }
   }
+
+  useEffect(() => {
+    const log = params.get('log')
+    if (!log) return
+    setParams({}, { replace: true })
+    if (log === 'water') addWater(1)
+    else if (log === 'meal' || log === 'med' || log === 'workout') setTimeout(() => setOpen(log), 300)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params])
 
   const items = [
     { key: 'meal' as const, icon: <UtensilsCrossed size={20} />, label: 'وعده', sub: meals ? `${fa(meals)} وعده` : 'ثبت', color: '#ea580c' },

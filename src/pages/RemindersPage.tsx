@@ -87,7 +87,12 @@ export default function RemindersPage() {
               ))}
             </div>
           </Item>
-          <Item label="💊 داروها (از ساعت‌های خود داروها)" on={r.meds.on} onToggle={(on) => set('meds', { on })} />
+          <Item label="💊 داروها (از ساعت‌های خود داروها)" on={r.meds.on} onToggle={(on) => set('meds', { on })}>
+            <p className="text-xs leading-6 text-muted">یادآوری هوشمند: اگر ۹۰ دقیقه بعد از ساعت هر نوبت ثبت نشده باشد، با دکمهٔ «ثبت دارو».</p>
+          </Item>
+          <Item label="🍽 ثبت وعده‌ها و خرج روز" on={r.logs.on} onToggle={(on) => set('logs', { on })}>
+            <p className="text-xs leading-6 text-muted">اگر تا ۱۱ صبح صبحانه، تا ۴ عصر ناهار، یا تا ۹ شب هیچ خرجی ثبت نشده باشد.</p>
+          </Item>
         </Card>
 
         <Card title="برنامه و عادت">

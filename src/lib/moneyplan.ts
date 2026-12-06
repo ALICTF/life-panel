@@ -27,10 +27,11 @@ export interface Allowance {
 }
 
 /** «امروز چقدر می‌توانم خرج کنم»: باقیماندهٔ قابل خرج ماه تقسیم بر روزهای مانده */
-export function allowance(plan: MoneyPlan, monthTx: Transaction[], weekTx: Transaction[], today = todayKey()): Allowance {
+export function allowance(plan: MoneyPlan, monthTx: Transaction[], weekTx: Transaction[], today = todayKey(), skipCat?: number): Allowance {
   const { to } = jMonthRange(jMonthKey(today))
   const daysLeft = diffDays(to, today) + 1
-  const exp = (l: Transaction[]) => l.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0)
+  // اقساط جزو هزینه‌های ثابت است و از سهم روزانه کم نمی‌شود
+  const exp = (l: Transaction[]) => l.filter((t) => t.type === 'expense' && (skipCat === undefined || t.categoryId !== skipCat)).reduce((s, t) => s + t.amount, 0)
   const spentToday = exp(monthTx.filter((t) => t.date === today))
   const spentMonth = exp(monthTx)
   const spendable = Math.max(0, plan.income - plan.repay - plan.fixed)
@@ -57,7 +58,8 @@ export async function loadAllowance() {
     db.transactions.where('date').between(from, to, true, true).toArray(),
     db.transactions.where('date').between(ws, addDaysKey(ws, 6), true, true).toArray(),
   ])
-  return { plan, a: allowance(plan, monthTx, weekTx, today) }
+  const inst = await db.categories.filter((c) => c.kind === 'expense' && c.name === 'اقساط').first()
+  return { plan, a: allowance(plan, monthTx, weekTx, today, inst?.id) }
 }
 
 /** پیشنهاد اولیه از روی داده‌ها: میانگین درآمد ۶۰ روز و جمع تراکنش‌های تکراری ماهانه */
@@ -66,7 +68,9 @@ export async function suggestPlan(): Promise<MoneyPlan> {
   const inc = await db.transactions.where('date').between(addDaysKey(today, -59), today, true, true).filter((t) => t.type === 'income').toArray()
   const income = Math.round(inc.reduce((s, t) => s + t.amount, 0) / 2 / 100000) * 100000
   const rec = await db.recurring.where('kind').equals('tx').toArray()
-  const fixed = rec.reduce((s, r) => s + ((r.template as Transaction).type === 'expense' ? (r.template as Transaction).amount || 0 : 0), 0)
+  const inst = await db.categories.filter((c) => c.kind === 'expense' && c.name === 'اقساط').first()
+  const instMonth = inst ? (await db.transactions.where('date').between(addDaysKey(today, -29), today, true, true).filter((t) => t.type === 'expense' && t.categoryId === inst.id).toArray()).reduce((s, t) => s + t.amount, 0) : 0
+  const fixed = instMonth + rec.reduce((s, r) => s + ((r.template as Transaction).type === 'expense' ? (r.template as Transaction).amount || 0 : 0), 0)
   return { income, repay: Math.round((income * 0.25) / 100000) * 100000, fixed, coffeeWeek: 500000 }
 }
 

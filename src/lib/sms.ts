@@ -1,5 +1,6 @@
 import * as j from 'date-fns-jalali'
 import { dkey, nowTime, todayKey } from './date'
+import { INSTALLMENT_RE } from './money'
 
 export interface SmsTx {
   key: string // برای جلوگیری از ثبت تکراری
@@ -146,6 +147,7 @@ export function guessCategory(t: SmsTx, cats: { id?: number; name: string; kind:
   const find = (n: string) => cats.find((c) => c.kind === t.kind && c.name === n)?.id
   const txt = `${t.title || ''} ${t.purpose || ''}`
   if (t.kind === 'expense') {
+    if (INSTALLMENT_RE.test(txt)) return find('اقساط')
     if (/شارژ|اینترنت|قبض|بسته/.test(txt)) return find('قبوض')
     if (/بنزین|سوخت|اسنپ|تپسی/.test(txt)) return find('رفت‌وآمد')
   }

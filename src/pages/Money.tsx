@@ -10,6 +10,7 @@ import { fa, num, pct, shortMoney, toman, uid } from '../lib/format'
 import { balances, debtRemaining, rootCat, sumBy } from '../lib/money'
 import { getPlan, payoffOrder } from '../lib/moneyplan'
 import { AllowanceCard } from './money-plan'
+import { UncatFix } from './uncat'
 import { baseOptions, css } from '../lib/chart'
 import { useCountUp, useStagger } from '../lib/anim'
 import { Button, Card, Chip, Empty, Fab, Label, MoneyInput, PageHeader, Progress, Segmented, Stat } from '../ui/kit'
@@ -41,6 +42,9 @@ export default function Money() {
   useEffect(() => {
     if (params.get('new')) {
       setTx(blankTx())
+      setParams({}, { replace: true })
+    } else if (params.get('sms')) {
+      setSms(true)
       setParams({}, { replace: true })
     }
   }, [params, setParams])
@@ -93,6 +97,8 @@ export default function Money() {
       </div>
 
       <AllowanceCard />
+      <ArchivedFix m={m} />
+      <UncatFix />
       <LoanFix m={m} />
 
       {tab === 'tx' && <TxList txs={monthTx} m={m} onOpen={setTx} />}
@@ -109,6 +115,67 @@ export default function Money() {
 }
 
 type M = ReturnType<typeof useMoney>
+
+/** حساب بایگانی‌شده‌ای که هنوز موجودی دارد: جمع موجودی و گزارش‌ها را به هم می‌ریزد */
+function ArchivedFix({ m }: { m: M }) {
+  const [pick, setPick] = useState<number | null>(null)
+  const items = m.accounts.filter((a) => a.archived && Math.abs(m.bal.get(a.id!) ?? 0) >= 1)
+  if (!items.length) return null
+  const active = m.accounts.filter((a) => !a.archived)
+  return (
+    <>
+      {items.map((a) => {
+        const b = m.bal.get(a.id!) ?? 0
+        return (
+          <div key={a.id} className="mb-3 rounded-2xl bg-warn-soft p-4 text-sm leading-7">
+            <p>
+              حساب «{a.name}» بایگانی شده ولی <b className="tnum">{b < 0 ? 'منفی ' : ''}{toman(b)}</b> موجودی رویش حساب می‌شود. این پول واقعاً کجاست؟
+            </p>
+            {pick === a.id ? (
+              <div className="mt-2 flex flex-wrap gap-2">
+                {active.map((t) => (
+                  <Chip
+                    key={t.id}
+                    color={t.color}
+                    onClick={async () => {
+                      await db.transactions.add(
+                        b > 0
+                          ? { type: 'transfer', amount: b, accountId: a.id!, toAccountId: t.id, date: todayKey(), time: nowTime(), tags: [], note: 'انتقال از حساب بایگانی‌شده', createdAt: Date.now() }
+                          : { type: 'transfer', amount: -b, accountId: t.id!, toAccountId: a.id, date: todayKey(), time: nowTime(), tags: [], note: 'جبران حساب بایگانی‌شده', createdAt: Date.now() },
+                      )
+                      setPick(null)
+                      toast(`منتقل شد به «${t.name}»`)
+                    }}
+                  >
+                    {t.name}
+                  </Chip>
+                ))}
+              </div>
+            ) : (
+              <div className="mt-2 grid grid-cols-3 gap-2">
+                <button className="press rounded-xl bg-surface py-2 text-xs font-bold" onClick={() => setPick(a.id!)}>
+                  منتقل کن به…
+                </button>
+                <button
+                  className="press rounded-xl bg-surface py-2 text-xs font-bold"
+                  onClick={async () => {
+                    await db.transactions.add({ type: 'adjust', amount: -b, accountId: a.id!, date: todayKey(), time: nowTime(), tags: [], note: 'صفر کردن حساب بایگانی‌شده', createdAt: Date.now() })
+                    toast('موجودی صفر شد')
+                  }}
+                >
+                  وجود ندارد؛ صفر کن
+                </button>
+                <button className="press rounded-xl bg-surface py-2 text-xs font-bold" onClick={() => db.accounts.update(a.id!, { archived: false })}>
+                  از بایگانی درآور
+                </button>
+              </div>
+            )}
+          </div>
+        )
+      })}
+    </>
+  )
+}
 
 interface LoanIssue {
   key: string

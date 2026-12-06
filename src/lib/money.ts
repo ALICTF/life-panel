@@ -85,3 +85,13 @@ export async function carryBudgets() {
 }
 
 export { jDateInMonth }
+
+export const INSTALLMENT_RE = /اسنپ\s?‌?پی|snapp\s?pay|قسط|اقساط|تارا|دیجی\s?‌?پی|ازکی\s?‌?وام|لندو/i
+
+/** دستهٔ «اقساط» (خرید قسطی، وام، اسنپ‌پی) اگر نبود ساخته می‌شود */
+export async function ensureInstallmentCategory() {
+  const ex = await db.categories.filter((c) => c.kind === 'expense' && c.name === 'اقساط').first()
+  if (ex) return ex.id!
+  const max = (await db.categories.where('kind').equals('expense').toArray()).reduce((m, c) => Math.max(m, c.order), 0)
+  return db.categories.add({ kind: 'expense', name: 'اقساط', icon: '💳', color: '#7c3aed', order: max + 1 })
+}

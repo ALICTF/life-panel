@@ -24,7 +24,7 @@ import { AllowanceCard } from './money-plan'
 import { GoalCard, useGoalCtx } from './Goals'
 import { periodOf } from './Reviews'
 import { QuickBar } from './QuickLog'
-import { InsightCard, RiskCard } from './cards'
+import { InsightCard, NotifyPrompt, RiskCard } from './cards'
 import { TodayLearn } from './Learn'
 
 export default function Today() {
@@ -87,6 +87,7 @@ export default function Today() {
           <SummaryRing label="بایدها" value={mustTotal ? mustDone / mustTotal : 0} text={mustTotal ? `${fa(mustDone)}/${fa(mustTotal)}` : '—'} color="var(--warn)" />
         </div>
 
+        <NotifyPrompt />
         <RiskCard />
 
         {/* ثبت سریع */}
