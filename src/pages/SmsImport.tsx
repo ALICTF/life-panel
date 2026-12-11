@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { ClipboardPaste, MessageSquareText, Plus } from 'lucide-react'
 import { db, getSetting, PALETTE, setSetting } from '../db/db'
@@ -38,6 +38,8 @@ export function SmsImport({ open, onClose }: { open: boolean; onClose: () => voi
   const [rows, setRows] = useState<Row[] | null>(null)
   // -1 یعنی «حساب جدید برای این بانک» که هنگام ثبت ساخته می‌شود
   const [accountId, setAccountId] = useState<number | undefined>()
+  const [saving, setSaving] = useState(false)
+  const savingRef = useRef(false)
   const [after, setAfter] = useState<{ accountId: number; smsBalance: number; appBalance: number } | null>(null)
   const accounts = useLiveQuery(() => db.accounts.orderBy('order').filter((a) => !a.archived).toArray(), []) || []
   const cats = useLiveQuery(() => db.categories.orderBy('order').toArray(), []) || []
@@ -102,14 +104,29 @@ export function SmsImport({ open, onClose }: { open: boolean; onClose: () => voi
   const chosen = rows?.filter((r) => r.include) || []
   const acc = accountId
   const save = async () => {
-    if (!rows || !acc) return
+    // دو بار زدن دکمه نباید تراکنش‌ها را دو بار ثبت کند
+    if (!rows || !acc || savingRef.current) return
+    savingRef.current = true
+    setSaving(true)
+    try {
+      await doSave(rows, acc)
+    } finally {
+      savingRef.current = false
+      setSaving(false)
+    }
+  }
+  const doSave = async (rows: Row[], acc: number) => {
     const bank = rows.find((r) => r.tx.bank)?.tx.bank
     let accountId = acc!
     if (accountId === -1) accountId = await db.accounts.add({ name: bank || 'کارت بانکی', kind: 'card', bank, color: PALETTE[2], initial: initialFor(rows), archived: false, order: accounts.length })
     if (bank) await setSetting('smsBanks', { ...(await getSetting<Record<string, number>>('smsBanks', {})), [bank]: accountId })
     let jar: number | undefined
+    let added = 0
     for (const r of chosen) {
       const t = r.tx
+      // اگر این پیامک همین حالا (یا قبلاً) ثبت شده، دوباره ثبت نمی‌شود
+      if (await db.transactions.where('date').equals(t.date).filter((x) => !!x.tags?.includes(t.key)).count()) continue
+      added++
       const base: Omit<Transaction, 'type' | 'amount'> = {
         accountId,
         date: t.date,
@@ -139,7 +156,7 @@ export function SmsImport({ open, onClose }: { open: boolean; onClose: () => voi
       }
     }
     haptic()
-    toast(`${fa(chosen.length)} تراکنش ثبت شد`)
+    toast(added === chosen.length ? `${fa(added)} تراکنش ثبت شد` : `${fa(added)} تراکنش ثبت شد؛ ${fa(chosen.length - added)} تا از قبل بود`)
     // مقایسهٔ موجودی پیامک با موجودی برنامه
     const last = [...rows].reverse().find((r) => r.tx.balance !== undefined)
     if (last) {
@@ -173,7 +190,7 @@ export function SmsImport({ open, onClose }: { open: boolean; onClose: () => voi
       title="ثبت از روی پیامک بانک"
       footer={
         rows ? (
-          <Button block disabled={!chosen.length || !accountId} onClick={save}>
+          <Button block disabled={!chosen.length || !accountId || saving} onClick={save}>
             ثبت {fa(chosen.length)} تراکنش
           </Button>
         ) : after ? undefined : (

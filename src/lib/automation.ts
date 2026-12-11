@@ -12,6 +12,24 @@ export function runAutomation() {
   return running
 }
 
+/**
+ * هر پیامک بانک فقط یک تراکنش دارد (برچسب sms:…). اگر یک پیامک دو بار ثبت شده باشد
+ * (مثلاً با دو بار زدن دکمهٔ ثبت)، نسخهٔ اول می‌ماند و بقیه پاک می‌شوند.
+ */
+export async function removeDuplicateSms() {
+  const seen = new Set<string>()
+  const extra: number[] = []
+  const all = await db.transactions.orderBy(':id').toArray()
+  for (const t of all) {
+    const key = t.tags?.find((g) => g.startsWith('sms:'))
+    if (!key) continue
+    if (seen.has(key)) extra.push(t.id!)
+    else seen.add(key)
+  }
+  if (extra.length) await db.transactions.bulkDelete(extra)
+  return extra.length
+}
+
 async function doRun() {
   await seedIfEmpty()
   await ensureInstallmentCategory()
@@ -22,6 +40,7 @@ async function doRun() {
   } catch {
     /* اختیاری */
   }
+  await removeDuplicateSms()
   await autoArchiveHabits()
   await runRecurringTx()
   await carryBudgets()
